@@ -1,0 +1,384 @@
+import React, { useMemo, useState } from 'react';
+import { formatRunTime } from '../game/leaderboard';
+import {
+  ACT1_CHAPTERS,
+  ACT2_CHAPTERS,
+  ACT3_CHAPTERS,
+  ACT4_CHAPTERS,
+  CHAPTERS,
+  formatStageShortLabel,
+} from '../game/levels';
+import {
+  MAX_STAGE_INDEX,
+  SANCTUARY_STAGE_INDEX,
+  type ChapterLeaderboardEntry,
+  type ChapterLeaderboardMap,
+} from '../game/types';
+
+interface LeaderboardModalProps {
+  leaderboard: ChapterLeaderboardMap;
+  initialChapterIndex: number;
+  highestUnlocked: number;
+  highlightEntryId?: string | null;
+  availableReplayIds?: Set<string>;
+  onWatchReplay?: (chapterIndex: number, entry: ChapterLeaderboardEntry) => void;
+  onSelectChapter: (index: number) => void;
+  onClearChapter: (index: number) => void;
+  onClose: () => void;
+}
+
+type ActFilter = 'act1' | 'sanctuary' | 'act2' | 'act3' | 'act4';
+
+function getActForIndex(idx: number): ActFilter {
+  if (idx === SANCTUARY_STAGE_INDEX) return 'sanctuary';
+  if (idx >= 48) return 'act4';
+  if (idx >= 28) return 'act3';
+  if (idx >= 13) return 'act2';
+  return 'act1';
+}
+
+export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
+  leaderboard,
+  initialChapterIndex,
+  highestUnlocked,
+  highlightEntryId = null,
+  availableReplayIds,
+  onWatchReplay,
+  onSelectChapter,
+  onClearChapter,
+  onClose,
+}) => {
+  const clampedInitial = Math.max(0, Math.min(MAX_STAGE_INDEX, initialChapterIndex));
+  const [selectedIdx, setSelectedIdx] = useState(clampedInitial);
+  const [actFilter, setActFilter] = useState<ActFilter>(() =>
+    getActForIndex(clampedInitial),
+  );
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const stageList = useMemo(() => {
+    if (actFilter === 'act1') return ACT1_CHAPTERS;
+    if (actFilter === 'act2') return ACT2_CHAPTERS;
+    if (actFilter === 'act3') return ACT3_CHAPTERS;
+    if (actFilter === 'act4') return ACT4_CHAPTERS;
+    return [];
+  }, [actFilter]);
+
+  const activeChapter = CHAPTERS.find((c) => c.index === selectedIdx);
+  const activeTitle =
+    selectedIdx === SANCTUARY_STAGE_INDEX
+      ? '3D Sanctuary of the Creator'
+      : activeChapter
+        ? `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`
+        : 'Act I · Level 1/12';
+  const activeSubtitle =
+    selectedIdx === SANCTUARY_STAGE_INDEX
+      ? 'The Third Axis · Interactive 3D Sanctuary'
+      : activeChapter
+        ? `${activeChapter.subtitle} · 2D Plane`
+        : '';
+  const activeShortLabel =
+    selectedIdx === SANCTUARY_STAGE_INDEX
+      ? '3D Sanctuary'
+      : activeChapter
+        ? `${
+            activeChapter.stageKind === 'level'
+              ? 'Level'
+              : activeChapter.stageKind === 'trial'
+                ? 'Trial'
+                : 'Domain'
+          } ${activeChapter.stageNumber}`
+        : 'Stage';
+
+  const entries = leaderboard[selectedIdx] || [];
+  const isUnlocked = selectedIdx <= highestUnlocked;
+
+  const formatDate = (ts: number) => {
+    try {
+      return new Date(ts).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  const handleSwitchAct = (nextAct: ActFilter) => {
+    setActFilter(nextAct);
+    setConfirmClear(false);
+    if (nextAct === 'sanctuary') {
+      setSelectedIdx(SANCTUARY_STAGE_INDEX);
+    } else if (nextAct === 'act1') {
+      setSelectedIdx(0);
+    } else if (nextAct === 'act2') {
+      setSelectedIdx(13);
+    } else if (nextAct === 'act3') {
+      setSelectedIdx(28);
+    } else {
+      setSelectedIdx(48);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
+      <div className="w-full max-w-2xl rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 shadow-2xl my-auto">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
+              Speedrun Records
+            </p>
+            <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
+              Stage Leaderboard
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+
+        {/* Act Filter Tabs */}
+        <div
+          className="mt-4 flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-white/10 overflow-x-auto"
+          role="tablist"
+          aria-label="Act leaderboard filter"
+        >
+          {(
+            [
+              { id: 'act1', label: 'Act I · 12 Levels' },
+              { id: 'sanctuary', label: '3D Sanctuary' },
+              { id: 'act2', label: 'Act II · 15 Levels' },
+              { id: 'act3', label: 'Act III · 20 Trials' },
+              { id: 'act4', label: 'Act IV · 25 Domains' },
+            ] as const
+          ).map((tab) => {
+            const active = actFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSwitchAct(tab.id)}
+                className={`flex-1 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Stage Grid Selector inside Active Act */}
+        {stageList.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {stageList.map((ch) => {
+              const active = ch.index === selectedIdx;
+              const count = (leaderboard[ch.index] || []).length;
+              const prefix =
+                ch.stageKind === 'level'
+                  ? 'Lv'
+                  : ch.stageKind === 'trial'
+                    ? 'T'
+                    : 'D';
+              return (
+                <button
+                  key={ch.index}
+                  type="button"
+                  onClick={() => {
+                    setSelectedIdx(ch.index);
+                    setConfirmClear(false);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                    active
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-semibold'
+                      : count > 0
+                        ? 'bg-white/[0.06] border-white/15 text-slate-200 hover:bg-white/10'
+                        : 'bg-white/[0.02] border-white/10 text-slate-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  {prefix} {ch.stageNumber}
+                  {count > 0 ? ` (${count})` : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Selected Stage Summary + Replay Action */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+          <div>
+            <h3 className="text-base font-semibold text-white">
+              {activeTitle}
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">{activeSubtitle}</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {selectedIdx !== SANCTUARY_STAGE_INDEX &&
+              entries[0] &&
+              availableReplayIds?.has(entries[0].id) &&
+              onWatchReplay && (
+                <button
+                  type="button"
+                  onClick={() => onWatchReplay(selectedIdx, entries[0])}
+                  className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-amber-400/40 text-xs font-semibold text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Watch #1 Replay
+                </button>
+              )}
+            <button
+              type="button"
+              disabled={!isUnlocked}
+              onClick={() => onSelectChapter(selectedIdx)}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isUnlocked
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                  : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+              }`}
+            >
+              {isUnlocked
+                ? `Play ${activeShortLabel}`
+                : 'Locked'}
+            </button>
+          </div>
+        </div>
+
+        {/* Top 5 Table */}
+        <div className="mt-4">
+          {entries.length === 0 ? (
+            <div className="py-10 text-center border border-dashed border-white/10 rounded-xl">
+              <p className="text-sm text-slate-300">
+                No completion times recorded for {activeShortLabel} yet.
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Finish this stage to record your top 5 fastest runs locally.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="text-xs text-slate-400 border-b border-white/10">
+                    <th className="py-2 pr-3 font-medium">Rank</th>
+                    <th className="py-2 px-3 font-medium">Time</th>
+                    <th className="py-2 px-3 font-medium">Falls</th>
+                    <th className="py-2 px-3 font-medium">Tokens</th>
+                    <th className="py-2 px-3 font-medium text-right">Date</th>
+                    <th className="py-2 pl-3 font-medium text-right">Replay</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06] text-sm">
+                  {entries.map((entry, idx) => {
+                    const isTop = idx === 0;
+                    const isHighlighted = highlightEntryId === entry.id;
+                    const hasReplay =
+                      selectedIdx !== SANCTUARY_STAGE_INDEX &&
+                      Boolean(availableReplayIds?.has(entry.id)) &&
+                      Boolean(onWatchReplay);
+                    return (
+                      <tr
+                        key={entry.id}
+                        className={
+                          isHighlighted
+                            ? 'bg-amber-500/15'
+                            : isTop
+                              ? 'bg-white/[0.03]'
+                              : ''
+                        }
+                      >
+                        <td
+                          className={`py-2.5 pr-3 font-mono tabular-nums font-semibold ${
+                            isTop ? 'text-amber-300' : 'text-slate-300'
+                          }`}
+                        >
+                          #{idx + 1}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 font-mono tabular-nums font-semibold ${
+                            isTop ? 'text-amber-300' : 'text-white'
+                          }`}
+                        >
+                          {formatRunTime(entry.timeSeconds)}
+                          {isHighlighted && (
+                            <span className="ml-2 text-xs font-sans font-normal text-amber-200">
+                              New
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-300">
+                          {entry.deaths}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-slate-300">
+                          {entry.score}
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-xs text-slate-400 whitespace-nowrap">
+                          {formatDate(entry.recordedAt)}
+                        </td>
+                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                          {hasReplay && onWatchReplay ? (
+                            <button
+                              type="button"
+                              onClick={() => onWatchReplay(selectedIdx, entry)}
+                              className="px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-medium text-amber-200 transition-colors cursor-pointer"
+                            >
+                              Watch
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-600">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Actions */}
+        <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between gap-4">
+          <span className="text-xs text-slate-400">
+            Top 5 fastest times saved locally per stage
+          </span>
+          {entries.length > 0 &&
+            (confirmClear ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearChapter(selectedIdx);
+                    setConfirmClear(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-xs text-rose-200 hover:bg-rose-500/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="text-xs text-slate-400 hover:text-rose-300 underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Clear {activeShortLabel} Times
+              </button>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,8 @@
+{
+  "name": "Dot Ascension",
+  "description": "A 2D-to-3D platforming journey following Dot from a flat inked dimension across four evolving chapters to meet the 3D Creator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
