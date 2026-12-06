@@ -7,12 +7,14 @@ export interface PortalRenderParams {
   dotX: number;
   dotY: number;
   simTime: number;
-  act: 1 | 2 | 3 | 4;
+  act: 1 | 2 | 3 | 4 | 5 | 6;
   isGreatAperture: boolean;
   theme: ChapterTheme;
   proximity: number;
   captureProgress: number;
   prefersReducedMotion: boolean;
+  lockedSealsRemaining?: number;
+  lockedSealsTotal?: number;
 }
 
 export function computePortalProximity(
@@ -208,12 +210,18 @@ function renderAdvancedSovereignPortal({
   proximity,
   captureProgress,
   prefersReducedMotion,
+  lockedSealsRemaining = 0,
+  lockedSealsTotal = 0,
 }: PortalRenderParams): void {
   const isAct4 = act === 4;
+  const isAct5 = act === 5;
+  const isAct6 = act === 6;
+  const isHigherOrder = act >= 4;
+  const isLocked = lockedSealsRemaining > 0;
   const animTime = prefersReducedMotion ? 0 : Math.max(0, simTime);
   const energy = Math.max(
     0,
-    Math.min(1.8, proximity * 0.95 + captureProgress * 1.45),
+    Math.min(1.8, (isLocked ? 0.15 : proximity * 0.95) + captureProgress * 1.45),
   );
   const pulse = prefersReducedMotion
     ? 0
@@ -221,33 +229,45 @@ function renderAdvancedSovereignPortal({
 
   const baseRadius = Math.max(
     12,
-    (isGreatAperture ? 44 : isAct4 ? 39 : 36) *
+    (isGreatAperture ? 44 : isHigherOrder ? 39 : 36) *
       (1 + Math.max(0, proximity) * 0.14 + pulse),
   );
-  const spinRate = 1 + proximity * 1.25 + captureProgress * 3.8;
+  const spinRate = isLocked ? 0.45 : 1 + proximity * 1.25 + captureProgress * 3.8;
 
   // Curated chromatic architecture per Sovereign Act
   const primaryColor = isGreatAperture
     ? '#FDE68A'
-    : isAct4
-      ? '#67E8F9'
-      : '#FBBF24';
+    : isAct6
+      ? '#C084FC'
+      : isAct5
+        ? '#F43F5E'
+        : isAct4
+          ? '#67E8F9'
+          : '#FBBF24';
   const secondaryColor = isGreatAperture
     ? '#F59E0B'
-    : isAct4
-      ? '#34D399'
-      : '#C084FC';
+    : isAct6
+      ? '#22D3EE'
+      : isAct5
+        ? '#0F172A'
+        : isAct4
+          ? '#34D399'
+          : '#C084FC';
   const tertiaryColor = isGreatAperture
     ? '#E879F9'
-    : isAct4
-      ? '#E879F9'
-      : '#38BDF8';
-  const crownGold = isAct4 ? '#FDE047' : '#FEF08A';
-  const coreVoid = isAct4 ? '#030712' : '#05030D';
+    : isAct6
+      ? '#FDE047'
+      : isAct5
+        ? '#FB7185'
+        : isAct4
+          ? '#E879F9'
+          : '#38BDF8';
+  const crownGold = isAct6 ? '#FDE047' : isAct5 ? '#FDA4AF' : isAct4 ? '#FDE047' : '#FEF08A';
+  const coreVoid = isAct5 ? '#0F172A' : isAct4 || isAct6 ? '#030712' : '#05030D';
 
   // 1. Resonant Plaza Ground Pool + Concentric Harmonic Floor Ripples
   ctx.save();
-  const floorY = portalY + (isGreatAperture ? 50 : isAct4 ? 44 : 40);
+  const floorY = portalY + (isGreatAperture ? 50 : isHigherOrder ? 44 : 40);
   const floorW = Math.max(4, baseRadius * (1.95 + energy * 0.42));
   const floorGrad = ctx.createRadialGradient(
     portalX,
@@ -259,21 +279,31 @@ function renderAdvancedSovereignPortal({
   );
   floorGrad.addColorStop(
     0,
-    isAct4
-      ? 'rgba(103, 232, 249, 0.46)'
-      : isGreatAperture
-        ? 'rgba(251, 191, 36, 0.48)'
-        : 'rgba(192, 132, 252, 0.42)',
+    isAct6
+      ? 'rgba(192, 132, 252, 0.48)'
+      : isAct5
+        ? 'rgba(244, 63, 94, 0.4)'
+        : isAct4
+          ? 'rgba(103, 232, 249, 0.46)'
+          : isGreatAperture
+            ? 'rgba(251, 191, 36, 0.48)'
+            : 'rgba(192, 132, 252, 0.42)',
   );
   floorGrad.addColorStop(
     0.55,
-    isAct4 ? 'rgba(52, 211, 153, 0.16)' : 'rgba(245, 158, 11, 0.16)',
+    isAct6
+      ? 'rgba(34, 211, 238, 0.18)'
+      : isAct5
+        ? 'rgba(15, 23, 42, 0.18)'
+        : isAct4
+          ? 'rgba(52, 211, 153, 0.16)'
+          : 'rgba(245, 158, 11, 0.16)',
   );
   floorGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.globalAlpha = 0.55 + energy * 0.3;
   ctx.fillStyle = floorGrad;
   ctx.beginPath();
-  ctx.ellipse(portalX, floorY, floorW, 13, 0, 0, Math.PI * 2);
+  ctx.ellipse(portalX, floorY, Math.max(0.01, floorW), 13, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Floor harmonic standing waves
@@ -282,7 +312,7 @@ function renderAdvancedSovereignPortal({
     const wavePhase = prefersReducedMotion
       ? 0.4 + r * 0.3
       : ((rawPhase % 1) + 1) % 1;
-    const rx = Math.max(1, floorW * (0.38 + wavePhase * 0.62));
+    const rx = Math.max(0.5, floorW * (0.38 + wavePhase * 0.62));
     const ry = Math.max(0.5, 4 + wavePhase * 7);
     ctx.globalAlpha = Math.max(0, (1 - wavePhase) * (0.35 + energy * 0.25));
     ctx.strokeStyle = r === 0 ? primaryColor : tertiaryColor;
@@ -476,8 +506,8 @@ function renderAdvancedSovereignPortal({
   }
   ctx.restore();
 
-  // 6. Act IV / Great Aperture 4D 16-Cell Orthoplex Crystal Core
-  if (isAct4 || isGreatAperture) {
+  // 6. Act IV / V / VI / Great Aperture 4D 16-Cell Orthoplex Crystal Core
+  if (isHigherOrder || isGreatAperture) {
     const tRot = animTime * 0.58 * spinRate;
     drawProjected4DPolytope(
       ctx,
@@ -707,6 +737,41 @@ function renderAdvancedSovereignPortal({
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+
+  // 14. Seal-Locked Containment Cage when portalLockedBySeals awaits Seal Pylons
+  if (isLocked) {
+    ctx.save();
+    ctx.rotate(-animTime * 0.35);
+    const cageR = baseRadius * 1.32;
+    ctx.strokeStyle = '#F43F5E';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([7, 5]);
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.arc(0, 0, cageR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const sides = Math.max(4, lockedSealsTotal || 4);
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const sx = Math.cos(a) * cageR;
+      const sy = Math.sin(a) * cageR;
+      ctx.fillStyle = i < lockedSealsRemaining ? '#F43F5E' : '#34D399';
+      ctx.beginPath();
+      ctx.arc(sx, sy, i < lockedSealsRemaining ? 4.2 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '700 10px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FECDD3';
+    ctx.fillText(`SEALED (${lockedSealsRemaining})`, 0, -baseRadius * 1.56);
+    ctx.restore();
+  }
 
   // Preserve theme reference cleanly if subtle accent needed
   void theme;

@@ -111,7 +111,12 @@ export function computeContextualHintPlan(ctxData: HintGuideContext): HintStep[]
   const springs: NavNode[] = [];
 
   for (const p of chapter.platforms) {
-    if (p.kind === 'ink_pool' || p.kind === 'water_pool' || p.kind === 'gate') {
+    if (
+      p.kind === 'ink_pool' ||
+      p.kind === 'water_pool' ||
+      p.kind === 'gate' ||
+      p.kind === 'hold_gate'
+    ) {
       continue;
     }
     if (p.kind === 'crumble') {
@@ -157,7 +162,7 @@ export function computeContextualHintPlan(ctxData: HintGuideContext): HintStep[]
   let prioritySwitch: {
     x: number;
     y: number;
-    kind: 'switch' | 'trigger_plate';
+    kind: 'switch' | 'trigger_plate' | 'hold_plate' | 'seal_pylon';
     platform?: NavNode;
   } | null = null;
 
@@ -258,7 +263,11 @@ export function computeContextualHintPlan(ctxData: HintGuideContext): HintStep[]
           : 'Copper Plane → Switch'
         : prioritySwitch.kind === 'trigger_plate'
           ? 'Step on Plate'
-          : 'Activate Switch';
+          : prioritySwitch.kind === 'hold_plate'
+            ? 'Hold with Echo [C]'
+            : prioritySwitch.kind === 'seal_pylon'
+              ? 'Shatter Seal Pylon'
+              : 'Activate Switch';
 
       steps.push({
         fromX: cursorX,
@@ -286,6 +295,28 @@ export function computeContextualHintPlan(ctxData: HintGuideContext): HintStep[]
       cursorY = prioritySwitch.y;
       if (host) visitedIds.add(host.def.id);
       continue;
+    }
+
+    // Nearby Anomaly Ink-Portal -> guide Dot toward 90-degree plane rotation
+    const nearbyAnomalyPortal = chapter.anomalyPortals?.find((ap) => {
+      const dist = Math.hypot(ap.x - cursorX, ap.y - cursorY);
+      return dist > 38 && dist < 270;
+    });
+    if (nearbyAnomalyPortal && steps.length === 0) {
+      steps.push({
+        fromX: cursorX,
+        fromY: cursorY,
+        toX: nearbyAnomalyPortal.x,
+        toY: nearbyAnomalyPortal.y,
+        arcLift: 36,
+        color: '#FB7185',
+        targetKind: 'portal',
+        cueLabel:
+          nearbyAnomalyPortal.rotateDir === 'ccw'
+            ? 'Ink-Portal (↺ 90°)'
+            : 'Ink-Portal (↻ 90°)',
+      });
+      break;
     }
 
     // Near the Portal Plaza -> guide directly into the Ink-Portal

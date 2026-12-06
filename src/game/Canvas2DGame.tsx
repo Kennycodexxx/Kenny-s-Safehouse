@@ -1,10 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
+import { ControlIconGlyph } from '../components/ControlIconGlyph';
 import { LevelTitleCard } from '../components/LevelTitleCard';
 import {
   ReplayOverlay,
   type ReplayPlaybackSpeed,
 } from '../components/ReplayOverlay';
+import {
+  computeAnchoredStyle,
+  createDefaultControlsStore,
+  formatKeyBindingsSummary,
+  getActiveControlProfile,
+  getControlAccentClasses,
+  getControlShapeClass,
+  type ControlProfile,
+} from './controlsConfig';
 import { InkBlob } from './InkBlob';
 import {
   createDistortion4DController,
@@ -51,11 +61,13 @@ import {
 } from './skins';
 import {
   getDifficultyConfig,
+  getGravityBasis,
   type ActivePowerUpState,
   type ChapterCheckpointSave,
   type ChapterDef,
   type CollectibleKind,
   type GameDifficulty,
+  type GravityQuad,
   type LevelObjectiveMarker,
   type LevelProgressState,
   type NpcDef,
@@ -83,6 +95,7 @@ interface Canvas2DGameProps {
   hintActive?: boolean;
   powerUpInventory?: Partial<Record<PowerUpKind, number>>;
   pendingPowerUpTrigger?: PendingPowerUpTrigger | null;
+  controlProfile?: ControlProfile;
   replayData?: ChapterReplayData | null;
   replayRank?: number | null;
   onCloseReplay?: () => void;
@@ -238,6 +251,22 @@ function getChapterTrailPhysics(
       spinRate: 3.1,
       curlBias: 1,
       lifeScale: 1.3,
+    };
+  }
+  if (chapterIndex === 9 || chapterIndex === 10) {
+    // Act V (Unwritten Margin) & Act VI (Fifth Axis): High-energy harmonic ribbon curl
+    const dir = isPlaneB ? -1 : 1;
+    const isSingularity = chapterIndex === 10;
+    return {
+      gravity: isSingularity ? -18 : -10,
+      drag: isSingularity ? 1.85 : 2.1,
+      curlStrength: isSingularity ? 158 : 138,
+      swirlFreq: isSingularity ? 8.6 : 7.6,
+      windX: 0,
+      diffusionRate: isSingularity ? 15.8 : 14.0,
+      spinRate: (isSingularity ? 8.2 : 6.8) * dir,
+      curlBias: dir,
+      lifeScale: isSingularity ? 1.48 : 1.38,
     };
   }
   if (chapterIndex === 5 || chapterIndex === 6 || chapterIndex === 7 || chapterIndex === 8) {
@@ -424,6 +453,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   hintActive = false,
   powerUpInventory,
   pendingPowerUpTrigger = null,
+  controlProfile,
   replayData = null,
   replayRank = null,
   onCloseReplay,
@@ -448,6 +478,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   const activeLoreRef = useRef<string | null>(null);
   activeLoreRef.current = activeLore;
   const [phasePlaneB, setPhasePlaneB] = useState(false);
+  const [gravityQuadHud, setGravityQuadHud] = useState<GravityQuad>(
+    chapter.initialGravityQuad ?? 0,
+  );
+  const [inkCastChargesHud, setInkCastChargesHud] = useState(2);
+  const [echoStateHud, setEchoStateHud] = useState<'ready' | 'active' | 'cooldown'>('ready');
+  const [bossHud, setBossHud] = useState<{
+    name: string;
+    title: string;
+    hp: number;
+    maxHp: number;
+  } | null>(null);
 
   const isReplayMode = Boolean(replayData);
   const replayDataRef = useRef<ChapterReplayData | null>(replayData ?? null);
@@ -546,6 +587,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     pendingPowerUpTrigger?.nonce ?? 0,
   );
 
+  const effectiveControlProfile = useMemo(
+    () =>
+      controlProfile ?? getActiveControlProfile(createDefaultControlsStore()),
+    [controlProfile],
+  );
+  const controlProfileRef = useRef(effectiveControlProfile);
+  controlProfileRef.current = effectiveControlProfile;
+
   const callbacksRef = useRef({
     onCloseReplay,
     onActivateInventoryPowerUp,
@@ -628,6 +677,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     jumpHeld: false,
     jumpJustPressed: false,
     phaseJustPressed: false,
+    echoJustPressed: false,
+    inkCastJustPressed: false,
     interactJustPressed: false,
     retryJustPressed: false,
   });
@@ -663,6 +714,19 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   useEffect(() => {
     setActiveLore(null);
     setPhasePlaneB(false);
+    setGravityQuadHud(chapter.initialGravityQuad ?? 0);
+    setInkCastChargesHud(2);
+    setEchoStateHud('ready');
+    setBossHud(
+      chapter.bossEncounter
+        ? {
+            name: chapter.bossEncounter.name,
+            title: chapter.bossEncounter.title,
+            hp: chapter.bossEncounter.maxHp,
+            maxHp: chapter.bossEncounter.maxHp,
+          }
+        : null,
+    );
     setNearbyNpc(null);
     setActiveDialogue(null);
     setTouchMoveVisual(null);
@@ -675,10 +739,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     touchInputRef.current.jumpHeld = false;
     touchInputRef.current.jumpJustPressed = false;
     touchInputRef.current.phaseJustPressed = false;
+    touchInputRef.current.echoJustPressed = false;
+    touchInputRef.current.inkCastJustPressed = false;
     touchInputRef.current.interactJustPressed = false;
     touchInputRef.current.retryJustPressed = false;
     callbacksRef.current.onPowerUpChange({ ...EMPTY_ACTIVE_POWERUPS });
-  }, [chapter.index, resetNonce, replayData?.entryId]);
+  }, [chapter.index, chapter.bossEncounter, resetNonce, replayData?.entryId]);
 
   const openNpcDialogue = (npc: NpcDef) => {
     soundEngine.playDialogueBlip();
@@ -785,15 +851,35 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     const initViewport = getViewportCssSize();
     let hasMeasuredViewport = initViewport.measured;
 
+    const initialQuad: GravityQuad = chapter.initialGravityQuad ?? 0;
+    const mountToQuad = (
+      mount?: 'floor' | 'ceiling' | 'left_wall' | 'right_wall',
+      fallback: GravityQuad = initialQuad,
+    ): GravityQuad => {
+      if (mount === 'left_wall') return 1;
+      if (mount === 'ceiling') return 2;
+      if (mount === 'right_wall') return 3;
+      if (mount === 'floor') return 0;
+      return fallback;
+    };
+    const restoredCpQuad: GravityQuad = restoredCp
+      ? mountToQuad(restoredCp.mount, initialQuad)
+      : initialQuad;
+    const restoredCpBasis = getGravityBasis(restoredCpQuad);
+
     let spawnPos = restoredCp
-      ? { x: restoredCp.x, y: restoredCp.y - DOT_RADIUS - 4 }
+      ? {
+          x: restoredCp.x - restoredCpBasis.gx * (DOT_RADIUS + 4),
+          y: restoredCp.y - restoredCpBasis.gy * (DOT_RADIUS + 4),
+        }
       : { ...chapter.spawn };
     const startPlat = chapter.platforms[0];
-    const startDropOffset = restoredCp
-      ? 0
-      : Math.min(140, Math.max(44, Math.round(initViewport.vh * 0.2)));
+    const startDropOffset =
+      restoredCp || initialQuad !== 0
+        ? 0
+        : Math.min(140, Math.max(44, Math.round(initViewport.vh * 0.2)));
     const initialDropY = Math.max(DOT_RADIUS + 20, spawnPos.y - startDropOffset);
-    let isIntroDropping = !restoredCp;
+    let isIntroDropping = !restoredCp && initialQuad === 0;
     let activeCheckpointId: string | null = restoredCp ? restoredCp.id : null;
     let speedRemaining = 0;
     let invincibleRemaining = 0;
@@ -817,14 +903,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       x: spawnPos.x,
       y: initialDropY,
       vx: 0,
-      vy: restoredCp ? 0 : 90,
+      vy: restoredCp || initialQuad !== 0 ? 0 : 90,
       facing: 1,
       grounded: false,
       coyoteTimer: 0,
       jumpBuffer: 0,
       airJumpsRemaining: chapter.abilities.doubleJump ? 1 : 0,
-      squashX: restoredCp ? 1 : 0.86,
-      squashY: restoredCp ? 1 : 1.18,
+      squashX: restoredCp || initialQuad !== 0 ? 1 : 0.86,
+      squashY: restoredCp || initialQuad !== 0 ? 1 : 1.18,
       blinkTimer: 2.5,
       deadTimer: 0,
       completed: false,
@@ -833,6 +919,81 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
     let isPlaneB = false;
     let shaderPhaseMix = 0;
+    let gravityQuad: GravityQuad = restoredCpQuad;
+    let checkpointGravityQuad: GravityQuad = restoredCpQuad;
+    let gravityFlipCooldownUntil = 0;
+    let lastHudGravityQuad: GravityQuad = restoredCpQuad;
+    let camRollImpulse = 0;
+
+    const echoTrailBuffer: Array<{
+      t: number;
+      x: number;
+      y: number;
+      gravityQuad: GravityQuad;
+    }> = [];
+    let echoClone: {
+      x: number;
+      y: number;
+      gravityQuad: GravityQuad;
+      expiresAt: number;
+      trailSnapshot: Array<{ x: number; y: number }>;
+    } | null = null;
+    let echoCooldownUntil = 0;
+    let lastHudEchoState: 'ready' | 'active' | 'cooldown' = 'ready';
+
+    interface CastInkLedge {
+      id: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      createdAt: number;
+      expiresAt: number;
+    }
+    const castLedges: CastInkLedge[] = [];
+    let castLedgeSeq = 0;
+    let inkCastCharges = 2;
+    let lastHudInkCastCharges = 2;
+
+    let activeInkStream: {
+      id: string;
+      fromX: number;
+      fromY: number;
+      ctrlX: number;
+      ctrlY: number;
+      toX: number;
+      toY: number;
+      t: number;
+      duration: number;
+      color: string;
+    } | null = null;
+    let inkStreamCooldownUntil = 0;
+
+    let whiteoutPos = chapter.whiteoutChase?.enabled
+      ? chapter.whiteoutChase.startPos
+      : 0;
+
+    const wireframeTelegraphUntil = new Map<string, number>();
+    const wireframeErasedUntil = new Map<string, number>();
+
+    interface BossProjectile {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      radius: number;
+      life: number;
+      maxLife: number;
+      color: string;
+    }
+    const bossProjectiles: BossProjectile[] = [];
+    let bossAttackTimer = chapter.bossEncounter ? 1.85 : 0;
+    let bossHitFlashUntil = 0;
+    let bossPhase2Triggered = false;
+    let bossDefeatedFxPlayed = false;
+    let lastBossHudHp = chapter.bossEncounter?.maxHp ?? -1;
+    let lockedPortalHintCooldown = 0;
+
     let smoothedActProgress = Math.max(
       0,
       Math.min(1, (chapter.stageNumber - 1) / Math.max(1, chapter.stageTotal)),
@@ -877,16 +1038,24 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     const unstableInkMap = new Map<string, UnstableInkState>();
     const crystalMap = new Map<string, CrystalState>();
     const switchActivated = new Map<string, boolean>();
+    const holdPlateDepressed = new Map<string, boolean>();
     const platformAnimT = new Map<string, number>();
     const powerUpCooldown = new Map<string, number>();
     const inkWarpCooldown = new Map<string, number>();
     let inkWarpGlobalLockUntil = 0;
+    const anomalyPortalCooldown = new Map<string, number>();
+    let anomalyPortalGlobalLockUntil = 0;
 
     chapter.switches.forEach((sw) => {
-      const wasActive = Boolean(
-        restoredCp && restoredSave?.activatedSwitchIds.includes(sw.id),
-      );
+      const wasActive =
+        sw.kind !== 'hold_plate' &&
+        Boolean(
+          restoredCp && restoredSave?.activatedSwitchIds.includes(sw.id),
+        );
       switchActivated.set(sw.id, wasActive);
+      if (sw.kind === 'hold_plate') {
+        holdPlateDepressed.set(sw.id, false);
+      }
     });
 
     const platPos = new Map<
@@ -921,7 +1090,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           tickAccum: 0,
         });
       }
-      if (p.kind === 'bridge' || p.kind === 'gate') {
+      if (p.kind === 'bridge' || p.kind === 'gate' || p.kind === 'hold_gate') {
         platformAnimT.set(p.id, preOpened ? 1 : 0);
       }
     });
@@ -981,10 +1150,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       soundEngine.unlock();
+      const kb = controlProfileRef.current.keyBindings;
       if (
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(
           e.code,
-        )
+        ) ||
+        kb.moveLeft.includes(e.code) ||
+        kb.moveRight.includes(e.code) ||
+        kb.jump.includes(e.code)
       ) {
         e.preventDefault();
       }
@@ -1010,7 +1183,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           e.code === 'Space' ||
           e.code === 'Enter' ||
           e.code === 'KeyF' ||
-          e.code === 'KeyE'
+          e.code === 'KeyE' ||
+          kb.interact.includes(e.code)
         ) {
           advanceNpcDialogue();
         }
@@ -1018,7 +1192,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       }
 
       if (
-        e.code === 'KeyH' &&
+        kb.hint.includes(e.code) &&
         !e.repeat &&
         hintAvailableRef.current &&
         callbacksRef.current.onToggleHint
@@ -1068,6 +1242,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       touchInputRef.current.jumpHeld = false;
       touchInputRef.current.jumpJustPressed = false;
       touchInputRef.current.phaseJustPressed = false;
+      touchInputRef.current.echoJustPressed = false;
+      touchInputRef.current.inkCastJustPressed = false;
       touchInputRef.current.interactJustPressed = false;
       touchInputRef.current.retryJustPressed = false;
       setTouchMoveVisual(null);
@@ -1276,6 +1452,18 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         const st = unstableInkMap.get(p.id);
         if (st && st.dissolvedAt !== null) return false;
       }
+      if (p.kind === 'wireframe_floor') {
+        const telegraphAt = wireframeTelegraphUntil.get(p.id);
+        const erasedAt = wireframeErasedUntil.get(p.id);
+        if (
+          telegraphAt !== undefined &&
+          erasedAt !== undefined &&
+          simTime >= telegraphAt &&
+          simTime < erasedAt
+        ) {
+          return false;
+        }
+      }
       return true;
     }
 
@@ -1401,9 +1589,40 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       collectibleOffsets.clear();
       inkWarpCooldown.clear();
       inkWarpGlobalLockUntil = 0;
+      anomalyPortalCooldown.clear();
+      anomalyPortalGlobalLockUntil = 0;
       callbacksRef.current.onPowerUpChange({ ...EMPTY_ACTIVE_POWERUPS });
       isPlaneB = false;
       setPhasePlaneB(false);
+      gravityQuad = checkpointGravityQuad;
+      gravityFlipCooldownUntil = simTime + 0.3;
+      camRollImpulse = 0;
+      setGravityQuadHud(gravityQuad);
+      lastHudGravityQuad = gravityQuad;
+      echoClone = null;
+      echoCooldownUntil = 0;
+      echoTrailBuffer.length = 0;
+      castLedges.length = 0;
+      inkCastCharges = 2;
+      setInkCastChargesHud(2);
+      lastHudInkCastCharges = 2;
+      setEchoStateHud('ready');
+      lastHudEchoState = 'ready';
+      activeInkStream = null;
+      inkStreamCooldownUntil = 0;
+      if (chapter.whiteoutChase?.enabled) {
+        whiteoutPos =
+          chapter.whiteoutChase.axis === 'x'
+            ? Math.min(chapter.whiteoutChase.startPos, spawnPos.x - 320)
+            : Math.max(chapter.whiteoutChase.startPos, spawnPos.y + 300);
+      }
+      bossProjectiles.length = 0;
+      wireframeTelegraphUntil.clear();
+      wireframeErasedUntil.clear();
+      bossAttackTimer = chapter.bossEncounter ? 1.85 : 0;
+      bossPhase2Triggered = false;
+      bossDefeatedFxPlayed = false;
+      holdPlateDepressed.forEach((_, key) => holdPlateDepressed.set(key, false));
       crumbleMap.forEach((st) => {
         st.triggeredAt = null;
         st.brokenAt = null;
@@ -1442,9 +1661,69 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       );
     }
 
+    const sealPylonSwitches = chapter.switches.filter(
+      (sw) => sw.kind === 'seal_pylon',
+    );
+    const isVerticalChimney =
+      !chapter.portalLockedBySeals &&
+      Math.abs(chapter.portal.x - chapter.spawn.x) < 280 &&
+      Math.abs(chapter.portal.y - chapter.spawn.y) > 400;
+    const isDiagonalMultiPlane =
+      !chapter.portalLockedBySeals &&
+      !isVerticalChimney &&
+      Math.abs(chapter.portal.y - chapter.spawn.y) > 420 &&
+      Math.abs(chapter.portal.x - chapter.spawn.x) > 420;
     const levelSpan = Math.max(1, chapter.portal.x - chapter.spawn.x);
-    const toLevelRatio = (x: number) =>
-      Math.max(0.03, Math.min(0.99, (x - chapter.spawn.x) / levelSpan));
+    const verticalSpan = Math.max(1, chapter.spawn.y - chapter.portal.y);
+    const diagDx = chapter.portal.x - chapter.spawn.x;
+    const diagDy = chapter.portal.y - chapter.spawn.y;
+    const diagLenSq = Math.max(1, diagDx * diagDx + diagDy * diagDy);
+
+    const computeStageTravelRatio = () => {
+      if (player.completed) return 1;
+      if (chapter.portalLockedBySeals && sealPylonSwitches.length > 0) {
+        const shattered = sealPylonSwitches.filter((sw) =>
+          Boolean(switchActivated.get(sw.id)),
+        ).length;
+        return Math.min(0.95, (shattered / sealPylonSwitches.length) * 0.92);
+      }
+      if (isVerticalChimney) {
+        return Math.max(
+          0,
+          Math.min(1, (chapter.spawn.y - player.y) / verticalSpan),
+        );
+      }
+      if (isDiagonalMultiPlane) {
+        const proj =
+          ((player.x - chapter.spawn.x) * diagDx +
+            (player.y - chapter.spawn.y) * diagDy) /
+          diagLenSq;
+        return Math.max(0, Math.min(1, proj));
+      }
+      return Math.max(
+        0,
+        Math.min(1, (player.x - chapter.spawn.x) / levelSpan),
+      );
+    };
+
+    const toLevelRatio = (x: number, y?: number) => {
+      if (chapter.portalLockedBySeals) {
+        return Math.max(0.05, Math.min(0.96, x / Math.max(1, chapter.worldWidth)));
+      }
+      if (isVerticalChimney && typeof y === 'number') {
+        return Math.max(
+          0.03,
+          Math.min(0.99, (chapter.spawn.y - y) / verticalSpan),
+        );
+      }
+      if (isDiagonalMultiPlane && typeof y === 'number') {
+        const proj =
+          ((x - chapter.spawn.x) * diagDx + (y - chapter.spawn.y) * diagDy) /
+          diagLenSq;
+        return Math.max(0.03, Math.min(0.99, proj));
+      }
+      return Math.max(0.03, Math.min(0.99, (x - chapter.spawn.x) / levelSpan));
+    };
     const levelLumens = chapter.collectibles.filter((c) => c.kind === 'lumen');
     let lastReportedPct = -1;
     let lastReportedDoneObj = -1;
@@ -1452,9 +1731,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     const emitLevelProgress = (force = false) => {
       const cb = callbacksRef.current.onProgressChange;
       if (!cb) return;
-      const travelRatio = player.completed
-        ? 1
-        : Math.max(0, Math.min(1, (player.x - chapter.spawn.x) / levelSpan));
+      const travelRatio = computeStageTravelRatio();
       const cpIdx = activeCheckpointId
         ? chapter.checkpoints.findIndex((c) => c.id === activeCheckpointId)
         : -1;
@@ -1462,19 +1739,22 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       const markers: LevelObjectiveMarker[] = [
         ...chapter.checkpoints.map((cp, idx) => ({
           id: cp.id,
-          ratio: toLevelRatio(cp.x),
+          ratio: toLevelRatio(cp.x, cp.y),
           kind: 'checkpoint' as const,
           completed: idx <= cpIdx || player.completed,
         })),
         ...chapter.switches.map((sw) => ({
           id: sw.id,
-          ratio: toLevelRatio(sw.x),
+          ratio: toLevelRatio(sw.x, sw.y),
           kind: 'switch' as const,
-          completed: Boolean(switchActivated.get(sw.id)) || player.completed,
+          completed:
+            Boolean(switchActivated.get(sw.id)) ||
+            Boolean(holdPlateDepressed.get(sw.id)) ||
+            player.completed,
         })),
         ...levelLumens.map((lm) => ({
           id: lm.id,
-          ratio: toLevelRatio(lm.x),
+          ratio: toLevelRatio(lm.x, lm.y),
           kind: 'lumen' as const,
           completed: Boolean(collectedRef.current[lm.id]),
         })),
@@ -1634,6 +1914,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         addShake(0.75);
         if (withAudio) soundEngine.playDeath();
         spawnParticles(ev.x, ev.y, 18, chapter.theme.hazardColor, 220);
+      } else if (ev.type === 'gravity') {
+        const prevQ = gravityQuad;
+        gravityQuad = ev.quad;
+        setGravityQuadHud(gravityQuad);
+        lastHudGravityQuad = gravityQuad;
+        if (!prefersReducedMotion) {
+          const stepDelta = (ev.quad - prevQ + 4) % 4;
+          camRollImpulse = stepDelta === 3 ? -0.14 : 0.14;
+        }
+        if (withAudio) soundEngine.playGravityFlip(gravityQuad !== 0);
+        spawnParticles(player.x, player.y, 14, '#F43F5E', 175);
       } else if (ev.type === 'warp') {
         moveSmearStrokeId += 1;
         moveSmearLastX = ev.toX;
@@ -1684,6 +1975,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       chapter.switches.forEach((sw) => switchActivated.set(sw.id, false));
       activeCheckpointId = null;
       isPlaneB = false;
+      gravityQuad = initialQuad;
+      camRollImpulse = 0;
 
       let nextIdx = 0;
       for (let i = 0; i < activeReplayInit.events.length; i++) {
@@ -1698,10 +1991,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           activeCheckpointId = ev.id;
         } else if (ev.type === 'phase') {
           isPlaneB = ev.planeB;
+        } else if (ev.type === 'gravity') {
+          gravityQuad = ev.quad;
         }
       }
       replayNextEventIdx = nextIdx;
       setPhasePlaneB(isPlaneB);
+      setGravityQuadHud(gravityQuad);
+      lastHudGravityQuad = gravityQuad;
 
       const diffCfgReplay = getDifficultyConfig(activeReplayInit.difficulty);
       simTime = targetMs / 1000;
@@ -1966,6 +2263,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
 
         const performVoidBlink = () => {
+          const blinkBasis = getGravityBasis(gravityQuad);
           const startX = player.x;
           const startY = player.y;
           const dir = player.facing >= 0 ? 1 : -1;
@@ -1973,10 +2271,16 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             DOT_RADIUS + 4,
             Math.min(
               chapter.worldWidth - DOT_RADIUS - 4,
-              startX + dir * VOID_BLINK_DISTANCE_PX,
+              startX + blinkBasis.tx * dir * VOID_BLINK_DISTANCE_PX,
             ),
           );
-          let destY = startY;
+          let destY = Math.max(
+            DOT_RADIUS + 4,
+            Math.min(
+              chapter.worldHeight - DOT_RADIUS - 4,
+              startY + blinkBasis.ty * dir * VOID_BLINK_DISTANCE_PX,
+            ),
+          );
 
           // Bypass all intervening walls/gates along the path; resolve destination overlap safely
           for (let pass = 0; pass < 3; pass++) {
@@ -1990,17 +2294,18 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 destY + DOT_RADIUS > pos.y &&
                 destY - DOT_RADIUS < pos.y + p.h
               ) {
-                if (destY <= pos.y + 24) {
-                  destY = pos.y - DOT_RADIUS;
-                  player.vy = Math.min(player.vy, 0);
+                if (blinkBasis.gy !== 0) {
+                  destY =
+                    blinkBasis.gy === 1
+                      ? pos.y - DOT_RADIUS
+                      : pos.y + p.h + DOT_RADIUS;
+                  player.vy = 0;
                 } else {
                   destX =
-                    dir > 0
-                      ? Math.min(
-                          chapter.worldWidth - DOT_RADIUS - 4,
-                          pos.x + p.w + DOT_RADIUS + 2,
-                        )
-                      : Math.max(DOT_RADIUS + 4, pos.x - DOT_RADIUS - 2);
+                    blinkBasis.gx === -1
+                      ? pos.x + p.w + DOT_RADIUS
+                      : pos.x - DOT_RADIUS;
+                  player.vx = 0;
                 }
                 adjusted = true;
               }
@@ -2010,7 +2315,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
           player.x = destX;
           player.y = destY;
-          player.vy = Math.min(player.vy, 90);
+          if (blinkBasis.gy !== 0) {
+            player.vy = Math.min(player.vy * blinkBasis.gy, 90) * blinkBasis.gy;
+          } else {
+            player.vx = Math.min(player.vx * blinkBasis.gx, 90) * blinkBasis.gx;
+          }
           player.grounded = false;
           player.standingPlatformId = null;
           player.coyoteTimer = Math.max(player.coyoteTimer, 0.14);
@@ -2156,7 +2465,43 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         const timeDilationScale =
           timeDilationRemaining > 0 ? TIME_DILATION_SLOW_FACTOR : 1;
 
-        // Update moving, bridge, and gate platforms
+        // Cleanup expired cast ledges & wireframe erasures
+        for (let i = castLedges.length - 1; i >= 0; i--) {
+          if (simTime >= castLedges[i].expiresAt) {
+            const exp = castLedges[i];
+            spawnParticles(exp.x + exp.w * 0.5, exp.y + exp.h * 0.5, 6, chapter.theme.accent, 80);
+            castLedges.splice(i, 1);
+          }
+        }
+        for (const [pid, erasedAt] of wireframeErasedUntil.entries()) {
+          if (simTime >= erasedAt) {
+            wireframeTelegraphUntil.delete(pid);
+            wireframeErasedUntil.delete(pid);
+          }
+        }
+
+        // Update Echo expiration & Hold Plates (depressed by Dot or active Echo)
+        if (echoClone && simTime >= echoClone.expiresAt) {
+          spawnParticles(echoClone.x, echoClone.y, 10, '#22D3EE', 130);
+          echoClone = null;
+        }
+        for (const sw of chapter.switches) {
+          if (sw.kind !== 'hold_plate') continue;
+          const swBasis = getGravityBasis(mountToQuad(sw.mount, 0));
+          const plateCx = sw.x - swBasis.gx * 10;
+          const plateCy = sw.y - swBasis.gy * 10;
+          const dotOn =
+            player.deadTimer <= 0 &&
+            Math.abs(player.x - plateCx) < 34 &&
+            Math.abs(player.y - plateCy) < 34;
+          const echoOn =
+            Boolean(echoClone) &&
+            Math.abs(echoClone!.x - plateCx) < 36 &&
+            Math.abs(echoClone!.y - plateCy) < 36;
+          holdPlateDepressed.set(sw.id, dotOn || echoOn);
+        }
+
+        // Update moving, bridge, gate, and hold_gate platforms
         for (const p of chapter.platforms) {
           const pos = platPos.get(p.id)!;
           if (p.kind === 'moving') {
@@ -2170,14 +2515,23 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             pos.dy = ny - pos.y;
             pos.x = nx;
             pos.y = ny;
-          } else if (p.kind === 'bridge' || p.kind === 'gate') {
-            const isActive = chapter.switches.some(
-              (sw) =>
-                sw.targetPlatformId === p.id && switchActivated.get(sw.id),
-            );
+          } else if (p.kind === 'bridge' || p.kind === 'gate' || p.kind === 'hold_gate') {
+            const isActive =
+              p.kind === 'hold_gate'
+                ? chapter.switches.some(
+                    (sw) =>
+                      sw.kind === 'hold_plate' &&
+                      sw.targetPlatformId === p.id &&
+                      Boolean(holdPlateDepressed.get(sw.id)),
+                  )
+                : chapter.switches.some(
+                    (sw) =>
+                      sw.targetPlatformId === p.id && switchActivated.get(sw.id),
+                  );
             const curT = platformAnimT.get(p.id) || 0;
             const targetT = isActive ? 1 : 0;
-            const nextT = curT + (targetT - curT) * Math.min(1, 5.5 * dt);
+            const rate = p.kind === 'hold_gate' ? 7.5 : 5.5;
+            const nextT = curT + (targetT - curT) * Math.min(1, rate * dt);
             platformAnimT.set(p.id, nextT);
             const nx = p.x + (p.activeOffsetX || 0) * nextT;
             const ny = p.y + (p.activeOffsetY || 0) * nextT;
@@ -2230,8 +2584,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             respawnAtCheckpoint();
           }
         } else if (!player.completed) {
+          const kb = controlProfileRef.current.keyBindings;
+          const isAnyDown = (codes: string[]) =>
+            codes.some((code) => keysDown.has(code));
+          const isAnyJustPressed = (codes: string[]) =>
+            codes.some((code) => keysJustPressed.has(code));
+
           if (
-            keysJustPressed.has('KeyR') ||
+            isAnyJustPressed(kb.retry) ||
             touchInputRef.current.retryJustPressed
           ) {
             touchInputRef.current.retryJustPressed = false;
@@ -2239,7 +2599,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           }
 
           const interactPressed =
-            keysJustPressed.has('KeyF') ||
+            isAnyJustPressed(kb.interact) ||
             touchInputRef.current.interactJustPressed;
           touchInputRef.current.interactJustPressed = false;
 
@@ -2261,36 +2621,141 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             openNpcDialogue(foundNpc);
           }
 
+          const gBasis = getGravityBasis(gravityQuad);
           const moveLeft =
-            keysDown.has('ArrowLeft') ||
-            keysDown.has('KeyA') ||
-            touchInputRef.current.left;
+            isAnyDown(kb.moveLeft) || touchInputRef.current.left;
           const moveRight =
-            keysDown.has('ArrowRight') ||
-            keysDown.has('KeyD') ||
-            touchInputRef.current.right;
+            isAnyDown(kb.moveRight) || touchInputRef.current.right;
+          const moveDownAssist = isAnyDown(['ArrowDown', 'KeyS']);
 
           const jumpJustPressed =
-            keysJustPressed.has('Space') ||
-            keysJustPressed.has('ArrowUp') ||
-            keysJustPressed.has('KeyW') ||
+            isAnyJustPressed(kb.jump) ||
             touchInputRef.current.jumpJustPressed;
           const jumpHeld =
-            keysDown.has('Space') ||
-            keysDown.has('ArrowUp') ||
-            keysDown.has('KeyW') ||
-            touchInputRef.current.jumpHeld;
+            isAnyDown(kb.jump) || touchInputRef.current.jumpHeld;
 
           const phaseJustPressed =
-            keysJustPressed.has('ControlLeft') ||
-            keysJustPressed.has('ControlRight') ||
-            keysJustPressed.has('KeyE') ||
-            keysJustPressed.has('KeyJ') ||
-            keysJustPressed.has('KeyZ') ||
+            isAnyJustPressed(kb.phase) ||
             touchInputRef.current.phaseJustPressed;
+
+          const echoJustPressed =
+            isAnyJustPressed(kb.echo) ||
+            touchInputRef.current.echoJustPressed;
+
+          const inkCastJustPressed =
+            isAnyJustPressed(kb.inkCast) ||
+            touchInputRef.current.inkCastJustPressed;
 
           touchInputRef.current.jumpJustPressed = false;
           touchInputRef.current.phaseJustPressed = false;
+          touchInputRef.current.echoJustPressed = false;
+          touchInputRef.current.inkCastJustPressed = false;
+
+          // Record 3.5s trailing echo path buffer
+          if (
+            echoTrailBuffer.length === 0 ||
+            simTime - echoTrailBuffer[echoTrailBuffer.length - 1].t >= 0.045
+          ) {
+            echoTrailBuffer.push({
+              t: simTime,
+              x: player.x,
+              y: player.y,
+              gravityQuad,
+            });
+            while (
+              echoTrailBuffer.length > 0 &&
+              simTime - echoTrailBuffer[0].t > 3.5
+            ) {
+              echoTrailBuffer.shift();
+            }
+          }
+
+          // Temporal Echo Clone activation (3.5s duration)
+          if (
+            chapter.abilities.echoClone &&
+            echoJustPressed &&
+            simTime >= echoCooldownUntil &&
+            !activeInkStream
+          ) {
+            const snap = echoTrailBuffer.slice(-18).map((n) => ({ x: n.x, y: n.y }));
+            echoClone = {
+              x: player.x,
+              y: player.y,
+              gravityQuad,
+              expiresAt: simTime + 3.5,
+              trailSnapshot: snap,
+            };
+            echoCooldownUntil = simTime + 0.35;
+            soundEngine.playEchoSpawn();
+            spawnParticles(player.x, player.y, 14, '#22D3EE', 165);
+            spawnFloatingText(
+              player.x - gBasis.gx * 24,
+              player.y - gBasis.gy * 24,
+              'Temporal Echo',
+              '#22D3EE',
+            );
+          }
+
+          // Self-Cast Ink Ledge activation (2 charges refreshed on surface landing; supports all 4 walls)
+          if (
+            chapter.abilities.inkCast &&
+            inkCastJustPressed &&
+            inkCastCharges > 0 &&
+            !activeInkStream
+          ) {
+            inkCastCharges -= 1;
+            castLedgeSeq += 1;
+            const onWall = gBasis.gx !== 0;
+            const ledgeW = onWall ? 18 : 96;
+            const ledgeH = onWall ? 96 : 18;
+            const lx = onWall
+              ? gBasis.gx === 1
+                ? player.x + DOT_RADIUS + 4
+                : player.x - DOT_RADIUS - ledgeW - 4
+              : Math.max(
+                  20,
+                  Math.min(chapter.worldWidth - ledgeW - 20, player.x - ledgeW * 0.5),
+                );
+            const ly = onWall
+              ? Math.max(
+                  20,
+                  Math.min(chapter.worldHeight - ledgeH - 20, player.y - ledgeH * 0.5),
+                )
+              : gBasis.gy === 1
+                ? player.y + DOT_RADIUS + 4
+                : player.y - DOT_RADIUS - ledgeH - 4;
+            castLedges.push({
+              id: `cast_ledge_${castLedgeSeq}`,
+              x: lx,
+              y: ly,
+              w: ledgeW,
+              h: ledgeH,
+              createdAt: simTime,
+              expiresAt: simTime + 3.4,
+            });
+            if (castLedges.length > 3) {
+              castLedges.shift();
+            }
+            const vNormCast = player.vx * gBasis.gx + player.vy * gBasis.gy;
+            if (vNormCast > 0) {
+              player.vx -= vNormCast * gBasis.gx;
+              player.vy -= vNormCast * gBasis.gy;
+            }
+            soundEngine.playInkCast();
+            spawnParticles(
+              lx + ledgeW * 0.5,
+              ly + ledgeH * 0.5,
+              12,
+              chapter.theme.accent,
+              140,
+            );
+            spawnFloatingText(
+              player.x - gBasis.gx * 24,
+              player.y - gBasis.gy * 24,
+              'Ink Ledge!',
+              chapter.theme.accent,
+            );
+          }
 
           if (chapter.abilities.phaseShift && phaseJustPressed) {
             isPlaneB = !isPlaneB;
@@ -2318,183 +2783,32 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 player.y + DOT_RADIUS > pos.y &&
                 player.y - DOT_RADIUS < pos.y + p.h
               ) {
-                player.y = pos.y - DOT_RADIUS - 1;
-                player.vy = Math.min(player.vy, 0);
+                if (gBasis.gx === -1) {
+                  player.x = pos.x + p.w + DOT_RADIUS + 1;
+                  player.vx = 0;
+                } else if (gBasis.gx === 1) {
+                  player.x = pos.x - DOT_RADIUS - 1;
+                  player.vx = 0;
+                } else if (gBasis.gy === 1) {
+                  player.y = pos.y - DOT_RADIUS - 1;
+                  player.vy = 0;
+                } else {
+                  player.y = pos.y + p.h + DOT_RADIUS + 1;
+                  player.vy = 0;
+                }
               }
             }
           }
 
-          if (player.grounded && player.standingPlatformId) {
-            const pPos = platPos.get(player.standingPlatformId);
-            if (pPos) {
-              player.x += pPos.dx;
-              player.y += pPos.dy;
-            }
-            const standPlat = chapter.platforms.find(
-              (pl) => pl.id === player.standingPlatformId,
-            );
-            if (standPlat?.kind === 'conveyor' && standPlat.conveyorSpeed) {
-              player.x += standPlat.conveyorSpeed * timeDilationScale * dt;
-            }
-          }
-
-          if (player.grounded) {
-            player.coyoteTimer = COYOTE_TIME;
-            player.airJumpsRemaining =
-              (chapter.abilities.doubleJump ? 1 : 0) +
-              (featherRemaining > 0 ? 1 : 0);
-          } else {
-            player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
-          }
-
-          if (jumpJustPressed) {
-            player.jumpBuffer = JUMP_BUFFER_TIME;
-          } else {
-            player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
-          }
-
-          const currentMoveSpeed =
-            speedRemaining > 0 ? BASE_MOVE_SPEED * 1.42 : BASE_MOVE_SPEED;
-
-          const targetVx =
-            ((moveRight ? 1 : 0) - (moveLeft ? 1 : 0)) * currentMoveSpeed;
-          if (targetVx !== 0) {
-            player.facing = targetVx > 0 ? 1 : -1;
-          }
-          const accel = player.grounded ? 18 : 12;
-          player.vx += (targetVx - player.vx) * Math.min(1, accel * dt);
-
-          if (speedRemaining > 0 && Math.abs(player.vx) > 220) {
-            const sStep = Math.hypot(player.x - trailLastX, player.y - trailLastY);
-            if (sStep >= 12) {
-              pushInkTrailNode('speed', true, 0.28, 0, 1.15, 0.88);
-              trailLastX = player.x;
-              trailLastY = player.y;
-            }
-          }
-
-          if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
-            player.vy = JUMP_VEL;
-            player.grounded = false;
-            player.coyoteTimer = 0;
-            player.jumpBuffer = 0;
-            player.airJumpsRemaining =
-              (chapter.abilities.doubleJump ? 1 : 0) +
-              (featherRemaining > 0 ? 1 : 0);
-            player.squashX = 0.74;
-            player.squashY = 1.3;
-            trailStrokeId += 1;
-            jumpTrailTimer = 0.42;
-            trailLastX = player.x;
-            trailLastY = player.y;
-            trailEchoDist = 0;
-            pushInkTrailNode('jump', true, 0.4, 0, 0.74, 1.3);
-            replayEvents.push({
-              t: Math.round(replayElapsedMs),
-              type: 'jump',
-              x: Math.round(player.x * 10) / 10,
-              y: Math.round(player.y * 10) / 10,
-            });
-            soundEngine.playJump();
-            spawnParticles(
-              player.x,
-              player.y + DOT_RADIUS,
-              6,
-              chapter.theme.inkSecondary,
-              90,
-            );
-          } else if (
-            (chapter.abilities.doubleJump || featherRemaining > 0) &&
-            jumpJustPressed &&
-            !player.grounded &&
-            player.coyoteTimer <= 0 &&
-            player.airJumpsRemaining > 0
-          ) {
-            player.airJumpsRemaining -= 1;
-            player.jumpBuffer = 0;
-            player.vy = DOUBLE_JUMP_VEL;
-            player.squashX = 0.72;
-            player.squashY = 1.34;
-            trailStrokeId += 1;
-            jumpTrailTimer = 0.44;
-            trailLastX = player.x;
-            trailLastY = player.y;
-            trailEchoDist = 0;
-            pushInkTrailNode('double_jump', true, 0.42, 0, 0.72, 1.34);
-            replayEvents.push({
-              t: Math.round(replayElapsedMs),
-              type: 'double_jump',
-              x: Math.round(player.x * 10) / 10,
-              y: Math.round(player.y * 10) / 10,
-            });
-            soundEngine.playDoubleJump();
-            callbacksRef.current.onDoubleJump?.();
-            spawnParticles(
-              player.x,
-              player.y + DOT_RADIUS,
-              10,
-              chapter.theme.accent,
-              165,
-            );
-            splashRipples.push({
-              x: player.x,
-              y: player.y + DOT_RADIUS * 0.65,
-              life: 0,
-              maxLife: 0.34,
-              maxRadius: 24,
-              color: chapter.theme.accent,
-            });
-          }
-
-          if (!jumpHeld && player.vy < -180) {
-            player.vy += GRAVITY * (featherRemaining > 0 ? 1.05 : 1.45) * dt;
-          }
-
-          const fallGravityScale =
-            featherRemaining > 0 && player.vy > 0 ? 0.62 : 1.0;
-          const maxFall = featherRemaining > 0 ? 520 : 920;
-          player.vy = Math.min(maxFall, player.vy + GRAVITY * fallGravityScale * dt);
-
-          player.x += player.vx * dt;
-          if (isIntroDropping && startPlat) {
-            const safeMinX = startPlat.x + DOT_RADIUS + 10;
-            const safeMaxX = startPlat.x + startPlat.w - DOT_RADIUS - 10;
-            player.x = Math.max(safeMinX, Math.min(safeMaxX, player.x));
-          } else {
-            player.x = Math.max(
-              DOT_RADIUS + 10,
-              Math.min(chapter.worldWidth - DOT_RADIUS - 10, player.x),
-            );
-          }
-
-          for (const p of chapter.platforms) {
-            if (!isPlatformSolid(p) || p.kind === 'spring') continue;
-            const pos = platPos.get(p.id)!;
-            if (
-              player.x + DOT_RADIUS > pos.x &&
-              player.x - DOT_RADIUS < pos.x + p.w &&
-              player.y + DOT_RADIUS - 4 > pos.y &&
-              player.y - DOT_RADIUS + 4 < pos.y + p.h
-            ) {
-              if (player.vx > 0) {
-                player.x = pos.x - DOT_RADIUS;
-              } else if (player.vx < 0) {
-                player.x = pos.x + p.w + DOT_RADIUS;
-              }
-              player.vx = 0;
-            }
-          }
-
-          const wasGrounded = player.grounded;
-          const prevPlayerY = player.y;
-          const preCollisionVy = player.vy;
-          player.y += player.vy * dt;
-          player.grounded = false;
-          player.standingPlatformId = null;
+          // Active Ink-Stream Conduit Ride (bypasses gravity & platform collisions until exit)
+          let prevPlayerX = player.x;
+          let prevPlayerY = player.y;
+          let preCollisionVx = player.vx;
+          let preCollisionVy = player.vy;
+          let wasGrounded = player.grounded;
           let standingSurface: 'ink' | 'water' | null = null;
           let splashedThisFrame = false;
 
-          // Helper to check if Dot is overlapping an ink or water pool
           const findOverlappingPool = (): {
             id: string;
             kind: 'ink' | 'water';
@@ -2519,138 +2833,499 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             return null;
           };
 
-          for (const p of chapter.platforms) {
-            if (!isPlatformSolid(p)) continue;
-            const pos = platPos.get(p.id)!;
-            const horizOverlap =
-              player.x + DOT_RADIUS - 2 > pos.x &&
-              player.x - DOT_RADIUS + 2 < pos.x + p.w;
-            if (!horizOverlap) continue;
+          if (activeInkStream) {
+            activeInkStream.t = Math.min(
+              1,
+              activeInkStream.t + dt / activeInkStream.duration,
+            );
+            const u = activeInkStream.t;
+            const ease = u * u * (3 - 2 * u);
+            const inv = 1 - ease;
+            const nextX =
+              inv * inv * activeInkStream.fromX +
+              2 * inv * ease * activeInkStream.ctrlX +
+              ease * ease * activeInkStream.toX;
+            const nextY =
+              inv * inv * activeInkStream.fromY +
+              2 * inv * ease * activeInkStream.ctrlY +
+              ease * ease * activeInkStream.toY;
+            player.vx = (nextX - player.x) / Math.max(0.001, dt);
+            player.vy = (nextY - player.y) / Math.max(0.001, dt);
+            player.x = nextX;
+            player.y = nextY;
+            const tanVel = player.vx * gBasis.tx + player.vy * gBasis.ty;
+            player.facing = tanVel >= 0 ? 1 : -1;
+            player.grounded = false;
+            player.standingPlatformId = null;
+            player.coyoteTimer = 0.1;
+            player.squashX = 1.24;
+            player.squashY = 0.78;
+            isIntroDropping = false;
 
-            const sweptTopHit =
-              player.vy >= 0 &&
-              prevPlayerY + DOT_RADIUS <= pos.y + 10 &&
-              player.y + DOT_RADIUS >= pos.y;
-            const bodyOverlap =
-              player.y + DOT_RADIUS > pos.y &&
-              player.y - DOT_RADIUS < pos.y + p.h;
+            if (activeInkStream.t >= 1) {
+              const sDx = activeInkStream.toX - activeInkStream.fromX;
+              const sDy = activeInkStream.toY - activeInkStream.fromY;
+              const sLen = Math.max(1, Math.hypot(sDx, sDy));
+              player.vx = (sDx / sLen) * 165 - gBasis.gx * 175;
+              player.vy = (sDy / sLen) * 165 - gBasis.gy * 175;
+              player.airJumpsRemaining =
+                (chapter.abilities.doubleJump ? 1 : 0) +
+                (featherRemaining > 0 ? 1 : 0);
+              inkCastCharges = 2;
+              inkStreamCooldownUntil = simTime + 0.55;
+              spawnParticles(
+                player.x,
+                player.y,
+                14,
+                activeInkStream.color,
+                165,
+              );
+              activeInkStream = null;
+            }
+          } else {
+            if (player.grounded && player.standingPlatformId) {
+              const pPos = platPos.get(player.standingPlatformId);
+              if (pPos) {
+                player.x += pPos.dx;
+                player.y += pPos.dy;
+              }
+              const standPlat = chapter.platforms.find(
+                (pl) => pl.id === player.standingPlatformId,
+              );
+              if (standPlat?.kind === 'conveyor' && standPlat.conveyorSpeed) {
+                player.x += gBasis.tx * standPlat.conveyorSpeed * timeDilationScale * dt;
+                player.y += gBasis.ty * standPlat.conveyorSpeed * timeDilationScale * dt;
+              }
+            }
 
-            if (sweptTopHit || bodyOverlap) {
-              if (p.kind === 'spring') {
-                player.y = pos.y - DOT_RADIUS;
-                player.vy = SPRING_VEL;
-                player.grounded = false;
-                isIntroDropping = false;
-                player.airJumpsRemaining = chapter.abilities.doubleJump ? 1 : 0;
-                player.squashX = 0.68;
-                player.squashY = 1.42;
-                trailStrokeId += 1;
-                jumpTrailTimer = 0.52;
+            if (player.grounded) {
+              player.coyoteTimer = COYOTE_TIME;
+              player.airJumpsRemaining =
+                (chapter.abilities.doubleJump ? 1 : 0) +
+                (featherRemaining > 0 ? 1 : 0);
+              inkCastCharges = 2;
+            } else {
+              player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+            }
+
+            if (jumpJustPressed) {
+              player.jumpBuffer = JUMP_BUFFER_TIME;
+            } else {
+              player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+            }
+
+            const currentMoveSpeed =
+              speedRemaining > 0 ? BASE_MOVE_SPEED * 1.42 : BASE_MOVE_SPEED;
+
+            let moveTangentInput = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+            if (gBasis.gx !== 0 && moveTangentInput === 0 && moveDownAssist) {
+              moveTangentInput = gBasis.ty > 0 ? 1 : -1;
+            }
+            const targetVt = moveTangentInput * currentMoveSpeed;
+            if (targetVt !== 0) {
+              player.facing = targetVt > 0 ? 1 : -1;
+            }
+
+            let vT = player.vx * gBasis.tx + player.vy * gBasis.ty;
+            let vN = player.vx * gBasis.gx + player.vy * gBasis.gy;
+            const accel = player.grounded ? 18 : 12;
+            vT += (targetVt - vT) * Math.min(1, accel * dt);
+
+            if (speedRemaining > 0 && Math.abs(vT) > 220) {
+              const sStep = Math.hypot(
+                player.x - trailLastX,
+                player.y - trailLastY,
+              );
+              if (sStep >= 12) {
+                pushInkTrailNode('speed', true, 0.28, 0, 1.15, 0.88);
                 trailLastX = player.x;
                 trailLastY = player.y;
-                trailEchoDist = 0;
-                pushInkTrailNode('spring', true, 0.46, 0, 0.68, 1.42);
-                addShake(0.16);
-                soundEngine.playSpring();
-                spawnParticles(
-                  pos.x + p.w * 0.5,
-                  pos.y,
-                  10,
-                  chapter.theme.accent,
-                  160,
-                );
-                const springBgFx = equippedBgSkinRef.current?.bgPalette?.premiumFx;
-                if (springBgFx) {
-                  spawnBgLandingEffect(
-                    bgLandingState,
-                    player.x,
-                    pos.y,
-                    springBgFx,
-                    0.92,
-                    prefersReducedMotion,
-                  );
-                }
-                continue;
               }
+            }
 
-              if (player.vy >= 0) {
-                const suppressIntroImpact = isIntroDropping;
-                isIntroDropping = false;
-                player.y = pos.y - DOT_RADIUS;
-                if (!wasGrounded && player.vy > 115 && !suppressIntroImpact) {
-                  const landBgFx = equippedBgSkinRef.current?.bgPalette?.premiumFx;
-                  if (landBgFx) {
-                    const fxIntensity = Math.min(
-                      1.15,
-                      Math.max(0.45, (player.vy - 110) / 520),
-                    );
+            if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+              vN = JUMP_VEL;
+              player.grounded = false;
+              player.coyoteTimer = 0;
+              player.jumpBuffer = 0;
+              player.airJumpsRemaining =
+                (chapter.abilities.doubleJump ? 1 : 0) +
+                (featherRemaining > 0 ? 1 : 0);
+              player.squashX = 0.74;
+              player.squashY = 1.3;
+              trailStrokeId += 1;
+              jumpTrailTimer = 0.42;
+              trailLastX = player.x;
+              trailLastY = player.y;
+              trailEchoDist = 0;
+              pushInkTrailNode('jump', true, 0.4, 0, 0.74, 1.3);
+              replayEvents.push({
+                t: Math.round(replayElapsedMs),
+                type: 'jump',
+                x: Math.round(player.x * 10) / 10,
+                y: Math.round(player.y * 10) / 10,
+              });
+              soundEngine.playJump();
+              spawnParticles(
+                player.x + DOT_RADIUS * gBasis.gx,
+                player.y + DOT_RADIUS * gBasis.gy,
+                6,
+                chapter.theme.inkSecondary,
+                90,
+              );
+            } else if (
+              (chapter.abilities.doubleJump || featherRemaining > 0) &&
+              jumpJustPressed &&
+              !player.grounded &&
+              player.coyoteTimer <= 0 &&
+              player.airJumpsRemaining > 0
+            ) {
+              player.airJumpsRemaining -= 1;
+              player.jumpBuffer = 0;
+              vN = DOUBLE_JUMP_VEL;
+              player.squashX = 0.72;
+              player.squashY = 1.34;
+              trailStrokeId += 1;
+              jumpTrailTimer = 0.44;
+              trailLastX = player.x;
+              trailLastY = player.y;
+              trailEchoDist = 0;
+              pushInkTrailNode('double_jump', true, 0.42, 0, 0.72, 1.34);
+              replayEvents.push({
+                t: Math.round(replayElapsedMs),
+                type: 'double_jump',
+                x: Math.round(player.x * 10) / 10,
+                y: Math.round(player.y * 10) / 10,
+              });
+              soundEngine.playDoubleJump();
+              callbacksRef.current.onDoubleJump?.();
+              spawnParticles(
+                player.x + DOT_RADIUS * gBasis.gx,
+                player.y + DOT_RADIUS * gBasis.gy,
+                10,
+                chapter.theme.accent,
+                165,
+              );
+              splashRipples.push({
+                x: player.x + DOT_RADIUS * 0.65 * gBasis.gx,
+                y: player.y + DOT_RADIUS * 0.65 * gBasis.gy,
+                life: 0,
+                maxLife: 0.34,
+                maxRadius: 24,
+                color: chapter.theme.accent,
+              });
+            }
+
+            if (!jumpHeld && vN < -180) {
+              vN +=
+                GRAVITY *
+                (featherRemaining > 0 ? 1.05 : 1.45) *
+                dt;
+            }
+
+            const fallGravityScale =
+              featherRemaining > 0 && vN > 0 ? 0.62 : 1.0;
+            const maxFall = featherRemaining > 0 ? 520 : 920;
+            vN = Math.min(maxFall, vN + GRAVITY * fallGravityScale * dt);
+
+            player.vx = vT * gBasis.tx + vN * gBasis.gx;
+            player.vy = vT * gBasis.ty + vN * gBasis.gy;
+
+            // Pass 1: Tangential motion & solid edge clamping
+            if (gBasis.gy !== 0) {
+              player.x += player.vx * dt;
+              if (isIntroDropping && startPlat) {
+                const safeMinX = startPlat.x + DOT_RADIUS + 10;
+                const safeMaxX = startPlat.x + startPlat.w - DOT_RADIUS - 10;
+                player.x = Math.max(safeMinX, Math.min(safeMaxX, player.x));
+              } else {
+                player.x = Math.max(
+                  DOT_RADIUS + 10,
+                  Math.min(chapter.worldWidth - DOT_RADIUS - 10, player.x),
+                );
+              }
+              for (const p of chapter.platforms) {
+                if (!isPlatformSolid(p) || p.kind === 'spring') continue;
+                const pos = platPos.get(p.id)!;
+                if (
+                  player.x + DOT_RADIUS > pos.x &&
+                  player.x - DOT_RADIUS < pos.x + p.w &&
+                  player.y + DOT_RADIUS - 4 > pos.y &&
+                  player.y - DOT_RADIUS + 4 < pos.y + p.h
+                ) {
+                  if (player.vx > 0) {
+                    player.x = pos.x - DOT_RADIUS;
+                  } else if (player.vx < 0) {
+                    player.x = pos.x + p.w + DOT_RADIUS;
+                  }
+                  player.vx = 0;
+                }
+              }
+            } else {
+              player.y += player.vy * dt;
+              player.y = Math.max(
+                DOT_RADIUS + 10,
+                Math.min(chapter.worldHeight - DOT_RADIUS - 10, player.y),
+              );
+              for (const p of chapter.platforms) {
+                if (!isPlatformSolid(p) || p.kind === 'spring') continue;
+                const pos = platPos.get(p.id)!;
+                if (
+                  player.y + DOT_RADIUS > pos.y &&
+                  player.y - DOT_RADIUS < pos.y + p.h &&
+                  player.x + DOT_RADIUS - 4 > pos.x &&
+                  player.x - DOT_RADIUS + 4 < pos.x + p.w
+                ) {
+                  if (player.vy > 0) {
+                    player.y = pos.y - DOT_RADIUS;
+                  } else if (player.vy < 0) {
+                    player.y = pos.y + p.h + DOT_RADIUS;
+                  }
+                  player.vy = 0;
+                }
+              }
+            }
+
+            // Pass 2: Normal (gravity axis) integration & solid/spring collision resolution
+            wasGrounded = player.grounded;
+            prevPlayerX = player.x;
+            prevPlayerY = player.y;
+            preCollisionVx = player.vx;
+            preCollisionVy = player.vy;
+            if (gBasis.gy !== 0) {
+              player.y += player.vy * dt;
+            } else {
+              player.x += player.vx * dt;
+            }
+            player.grounded = false;
+            player.standingPlatformId = null;
+
+            const solidEntries: Array<{
+              id: string;
+              x: number;
+              y: number;
+              w: number;
+              h: number;
+              kind: PlatformDef['kind'];
+              surface?: PlatformDef['surface'];
+            }> = [];
+            for (const p of chapter.platforms) {
+              if (!isPlatformSolid(p)) continue;
+              const pos = platPos.get(p.id)!;
+              solidEntries.push({
+                id: p.id,
+                x: pos.x,
+                y: pos.y,
+                w: p.w,
+                h: p.h,
+                kind: p.kind,
+                surface: p.surface,
+              });
+            }
+            for (const cl of castLedges) {
+              solidEntries.push({
+                id: cl.id,
+                x: cl.x,
+                y: cl.y,
+                w: cl.w,
+                h: cl.h,
+                kind: 'solid',
+                surface: 'ink',
+              });
+            }
+
+            const prevNormalCoord = prevPlayerX * gBasis.gx + prevPlayerY * gBasis.gy;
+            for (const p of solidEntries) {
+              const tangentOverlap =
+                gBasis.gy !== 0
+                  ? player.x + DOT_RADIUS - 2 > p.x &&
+                    player.x - DOT_RADIUS + 2 < p.x + p.w
+                  : player.y + DOT_RADIUS - 2 > p.y &&
+                    player.y - DOT_RADIUS + 2 < p.y + p.h;
+              if (!tangentOverlap) continue;
+
+              const curNormalCoord = player.x * gBasis.gx + player.y * gBasis.gy;
+              const vAlongG = player.vx * gBasis.gx + player.vy * gBasis.gy;
+              const sStart =
+                gravityQuad === 0
+                  ? p.y
+                  : gravityQuad === 1
+                    ? -(p.x + p.w)
+                    : gravityQuad === 2
+                      ? -(p.y + p.h)
+                      : p.x;
+              const sEnd =
+                gravityQuad === 0
+                  ? p.y + p.h
+                  : gravityQuad === 1
+                    ? -p.x
+                    : gravityQuad === 2
+                      ? -p.y
+                      : p.x + p.w;
+
+              const sweptHit =
+                vAlongG >= 0 &&
+                prevNormalCoord + DOT_RADIUS <= sStart + 10 &&
+                curNormalCoord + DOT_RADIUS >= sStart;
+              const bodyOverlap =
+                curNormalCoord + DOT_RADIUS > sStart &&
+                curNormalCoord - DOT_RADIUS < sEnd;
+
+              if (sweptHit || bodyOverlap) {
+                const snapPlayerNormal = (targetN: number) => {
+                  if (gravityQuad === 0) player.y = targetN;
+                  else if (gravityQuad === 1) player.x = -targetN;
+                  else if (gravityQuad === 2) player.y = -targetN;
+                  else player.x = targetN;
+                };
+                const contactWorldX =
+                  gravityQuad === 1
+                    ? p.x + p.w
+                    : gravityQuad === 3
+                      ? p.x
+                      : player.x;
+                const contactWorldY =
+                  gravityQuad === 0
+                    ? p.y
+                    : gravityQuad === 2
+                      ? p.y + p.h
+                      : player.y;
+
+                if (p.kind === 'spring') {
+                  snapPlayerNormal(sStart - DOT_RADIUS);
+                  if (gBasis.gx !== 0) {
+                    player.vx = SPRING_VEL * gBasis.gx;
+                  } else {
+                    player.vy = SPRING_VEL * gBasis.gy;
+                  }
+                  player.grounded = false;
+                  isIntroDropping = false;
+                  player.airJumpsRemaining = chapter.abilities.doubleJump ? 1 : 0;
+                  inkCastCharges = 2;
+                  player.squashX = 0.68;
+                  player.squashY = 1.42;
+                  trailStrokeId += 1;
+                  jumpTrailTimer = 0.52;
+                  trailLastX = player.x;
+                  trailLastY = player.y;
+                  trailEchoDist = 0;
+                  pushInkTrailNode('spring', true, 0.46, 0, 0.68, 1.42);
+                  addShake(0.16);
+                  soundEngine.playSpring();
+                  spawnParticles(
+                    gBasis.gx !== 0 ? contactWorldX : p.x + p.w * 0.5,
+                    gBasis.gy !== 0 ? contactWorldY : p.y + p.h * 0.5,
+                    10,
+                    chapter.theme.accent,
+                    160,
+                  );
+                  const springBgFx = equippedBgSkinRef.current?.bgPalette?.premiumFx;
+                  if (springBgFx) {
                     spawnBgLandingEffect(
                       bgLandingState,
-                      player.x,
-                      pos.y,
-                      landBgFx,
-                      fxIntensity,
+                      contactWorldX,
+                      contactWorldY,
+                      springBgFx,
+                      0.92,
                       prefersReducedMotion,
                     );
                   }
+                  continue;
                 }
-                if (!wasGrounded && player.vy > 180) {
-                  const impact = Math.min(1, Math.max(0, (player.vy - 460) / 420));
-                  player.squashX = 1.24 + impact * 0.14;
-                  player.squashY = 0.8 - impact * 0.1;
-                  const poolHit = findOverlappingPool();
-                  const hitLiquid = poolHit
-                    ? poolHit.kind
-                    : p.kind === 'unstable_ink'
-                      ? 'ink'
-                      : p.surface || null;
-                  if (hitLiquid) {
-                    const splashStrength = Math.max(
-                      0.48,
-                      Math.min(
+
+                if (vAlongG >= 0) {
+                  const suppressIntroImpact = isIntroDropping;
+                  isIntroDropping = false;
+                  const impactSpeed = Math.abs(vAlongG);
+                  snapPlayerNormal(sStart - DOT_RADIUS);
+                  if (!wasGrounded && impactSpeed > 115 && !suppressIntroImpact) {
+                    const landBgFx =
+                      equippedBgSkinRef.current?.bgPalette?.premiumFx;
+                    if (landBgFx) {
+                      const fxIntensity = Math.min(
                         1.15,
-                        (p.kind === 'unstable_ink' ? 0.48 : 0.55) + impact * 0.55,
-                      ),
+                        Math.max(0.45, (impactSpeed - 110) / 520),
+                      );
+                      spawnBgLandingEffect(
+                        bgLandingState,
+                        contactWorldX,
+                        contactWorldY,
+                        landBgFx,
+                        fxIntensity,
+                        prefersReducedMotion,
+                      );
+                    }
+                  }
+                  if (!wasGrounded && impactSpeed > 180) {
+                    const impact = Math.min(
+                      1,
+                      Math.max(0, (impactSpeed - 460) / 420),
                     );
-                    soundEngine.playInkSplash(splashStrength, hitLiquid);
-                    spawnLiquidSplash(
-                      player.x,
-                      poolHit ? poolHit.surfaceY + 2 : pos.y,
-                      hitLiquid,
-                      splashStrength,
-                    );
-                    splashedThisFrame = true;
+                    player.squashX = 1.24 + impact * 0.14;
+                    player.squashY = 0.8 - impact * 0.1;
+                    const poolHit = findOverlappingPool();
+                    const hitLiquid = poolHit
+                      ? poolHit.kind
+                      : p.kind === 'unstable_ink'
+                        ? 'ink'
+                        : p.surface || null;
+                    if (hitLiquid) {
+                      const splashStrength = Math.max(
+                        0.48,
+                        Math.min(
+                          1.15,
+                          (p.kind === 'unstable_ink' ? 0.48 : 0.55) +
+                            impact * 0.55,
+                        ),
+                      );
+                      soundEngine.playInkSplash(splashStrength, hitLiquid);
+                      spawnLiquidSplash(
+                        contactWorldX,
+                        poolHit ? poolHit.surfaceY + 2 : contactWorldY,
+                        hitLiquid,
+                        splashStrength,
+                      );
+                      splashedThisFrame = true;
+                    } else {
+                      soundEngine.playLand();
+                    }
+                    if (!suppressIntroImpact && impact > 0.05 && !hitLiquid) {
+                      spawnParticles(
+                        contactWorldX,
+                        contactWorldY,
+                        Math.round(4 + impact * 6),
+                        chapter.theme.inkSecondary,
+                        100 + impact * 65,
+                      );
+                    }
+                  }
+                  if (gBasis.gx !== 0) {
+                    player.vx = 0;
                   } else {
-                    soundEngine.playLand();
+                    player.vy = 0;
                   }
-                  if (!suppressIntroImpact && impact > 0.05 && !hitLiquid) {
-                    spawnParticles(
-                      player.x,
-                      pos.y,
-                      Math.round(4 + impact * 6),
-                      chapter.theme.inkSecondary,
-                      100 + impact * 65,
-                    );
+                  player.grounded = true;
+                  player.standingPlatformId = p.id;
+                  if (p.surface) {
+                    standingSurface = p.surface;
+                  } else if (p.kind === 'unstable_ink') {
+                    standingSurface = 'ink';
                   }
-                }
-                player.vy = 0;
-                player.grounded = true;
-                player.standingPlatformId = p.id;
-                if (p.surface) {
-                  standingSurface = p.surface;
-                } else if (p.kind === 'unstable_ink') {
-                  standingSurface = 'ink';
-                }
-                if (p.kind === 'crumble') {
-                  const st = crumbleMap.get(p.id)!;
-                  if (st.triggeredAt === null) {
-                    st.triggeredAt = simTime;
-                    st.dissolveElapsed = 0;
+                  if (p.kind === 'crumble') {
+                    const st = crumbleMap.get(p.id)!;
+                    if (st.triggeredAt === null) {
+                      st.triggeredAt = simTime;
+                      st.dissolveElapsed = 0;
+                    }
+                  }
+                } else {
+                  snapPlayerNormal(sEnd + DOT_RADIUS);
+                  if (gBasis.gx !== 0) {
+                    player.vx = 0;
+                  } else {
+                    player.vy = 0;
                   }
                 }
-              } else if (player.vy < 0) {
-                player.y = pos.y + p.h + DOT_RADIUS;
-                player.vy = 0;
               }
             }
           }
@@ -2691,11 +3366,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
               while (st.dripAccum >= 1) {
                 st.dripAccum -= 1;
+                const dripSpd = 45 + Math.random() * 85;
                 particles.push({
                   x: pos.x + 8 + Math.random() * Math.max(8, p.w - 16),
-                  y: pos.y + p.h - 2,
-                  vx: (Math.random() - 0.5) * 28,
-                  vy: 45 + Math.random() * 85,
+                  y:
+                    gBasis.gy === -1
+                      ? pos.y + 2
+                      : pos.y + p.h * 0.5 + (gBasis.gy === 1 ? p.h * 0.5 - 2 : 0),
+                  vx: gBasis.gx * dripSpd + (Math.random() - 0.5) * 28,
+                  vy: gBasis.gy * dripSpd + (Math.random() - 0.5) * 28,
                   life: 0,
                   maxLife: 0.34 + Math.random() * 0.22,
                   size: 1.8 + Math.random() * 2.1,
@@ -2723,11 +3402,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   0.8,
                 );
                 for (let d = 0; d < 12; d++) {
+                  const burstSpd = 20 + Math.random() * 140;
                   particles.push({
                     x: pos.x + (d / 11) * p.w,
                     y: pos.y + Math.random() * p.h,
-                    vx: (Math.random() - 0.5) * 110,
-                    vy: 20 + Math.random() * 140,
+                    vx: gBasis.gx * burstSpd + (Math.random() - 0.5) * 110,
+                    vy: gBasis.gy * burstSpd + (Math.random() - 0.5) * 110,
                     life: 0,
                     maxLife: 0.42 + Math.random() * 0.25,
                     size: 2.2 + Math.random() * 2.4,
@@ -2765,7 +3445,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 );
               }
               liquidStepCooldown = 0.16;
-            } else if (liquidStepCooldown <= 0 && Math.abs(player.vx) > 90) {
+            } else if (liquidStepCooldown <= 0 && Math.hypot(player.vx, player.vy) > 90) {
               liquidStepCooldown = 0.2;
               soundEngine.playLiquidStep(currentPool.kind);
               spawnLiquidSplash(
@@ -2782,8 +3462,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               if (Math.abs(player.vy) > 160 || Math.abs(player.vx) > 220) {
                 soundEngine.playInkSplash(0.5, activeLiquidKind);
                 spawnLiquidSplash(
-                  player.x,
-                  player.y + DOT_RADIUS,
+                  player.x + gBasis.gx * DOT_RADIUS,
+                  player.y + gBasis.gy * DOT_RADIUS,
                   activeLiquidKind,
                   0.48,
                 );
@@ -2793,42 +3473,294 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             } else if (
               standingSurface &&
               liquidStepCooldown <= 0 &&
-              Math.abs(player.vx) > 105
+              Math.abs(player.vx * gBasis.tx + player.vy * gBasis.ty) > 105
             ) {
               liquidStepCooldown = 0.21;
               soundEngine.playLiquidStep(standingSurface);
               spawnLiquidSplash(
-                player.x,
-                player.y + DOT_RADIUS,
+                player.x + gBasis.gx * DOT_RADIUS,
+                player.y + gBasis.gy * DOT_RADIUS,
                 standingSurface,
                 0.35,
               );
             }
           }
 
-          if (player.y > chapter.worldHeight + 90) {
+          if (
+            (gBasis.gy === 1 && player.y > chapter.worldHeight + 90) ||
+            (gBasis.gy === -1 && player.y < -180) ||
+            (gBasis.gx === -1 && player.x < -140) ||
+            (gBasis.gx === 1 && player.x > chapter.worldWidth + 140)
+          ) {
             triggerDeath();
           }
 
-          // Switches & Pressure Plates
+          // Gravity Prisms (supports 4-way directions + cw/ccw/flip)
+          if (simTime >= gravityFlipCooldownUntil && !activeInkStream) {
+            for (const gp of chapter.gravityPrisms ?? []) {
+              if (Math.hypot(player.x - gp.x, player.y - gp.y) < DOT_RADIUS + 20) {
+                const nextQuad: GravityQuad =
+                  gp.targetDir === 'down'
+                    ? 0
+                    : gp.targetDir === 'left'
+                      ? 1
+                      : gp.targetDir === 'up'
+                        ? 2
+                        : gp.targetDir === 'right'
+                          ? 3
+                          : gp.targetDir === 'cw'
+                            ? (((gravityQuad + 1) % 4) as GravityQuad)
+                            : gp.targetDir === 'ccw'
+                              ? (((gravityQuad + 3) % 4) as GravityQuad)
+                              : (((gravityQuad + 2) % 4) as GravityQuad);
+                gravityFlipCooldownUntil = simTime + 0.45;
+                if (nextQuad !== gravityQuad) {
+                  gravityQuad = nextQuad;
+                  const nb = getGravityBasis(nextQuad);
+                  player.grounded = false;
+                  player.standingPlatformId = null;
+                  player.vx *= 0.45;
+                  player.vy *= 0.45;
+                  if (!prefersReducedMotion) {
+                    camRollImpulse = gp.targetDir === 'ccw' ? -0.14 : 0.14;
+                  }
+                  replayEvents.push({
+                    t: Math.round(replayElapsedMs),
+                    type: 'gravity',
+                    quad: nextQuad,
+                  });
+                  soundEngine.playGravityFlip(nextQuad !== 0);
+                  addShake(0.22);
+                  const gpColor =
+                    nextQuad === 2 ? '#E879F9' : nextQuad === 0 ? '#38BDF8' : '#22D3EE';
+                  const gpLabel =
+                    nextQuad === 0
+                      ? 'Gravity Down!'
+                      : nextQuad === 1
+                        ? 'Gravity Left!'
+                        : nextQuad === 2
+                          ? 'Gravity Up!'
+                          : 'Gravity Right!';
+                  spawnParticles(gp.x, gp.y, 16, gpColor, 180);
+                  spawnFloatingText(
+                    gp.x - nb.gx * 24,
+                    gp.y - nb.gy * 24,
+                    gpLabel,
+                    gpColor,
+                  );
+                }
+                break;
+              }
+            }
+          }
+
+          // Anomaly Ink-Portals (Act V signature: rotate gravity 90 deg across horizontal/vertical planes)
+          if (
+            !activeInkStream &&
+            simTime >= anomalyPortalGlobalLockUntil &&
+            chapter.anomalyPortals?.length
+          ) {
+            for (const ap of chapter.anomalyPortals) {
+              const readyAt = anomalyPortalCooldown.get(ap.id) ?? 0;
+              if (simTime < readyAt) continue;
+              const apR = ap.radius ?? 22;
+              if (Math.hypot(player.x - ap.x, player.y - ap.y) < DOT_RADIUS + apR - 2) {
+                const rotStep = ap.rotateDir === 'ccw' ? 3 : 1;
+                const nextQuad = ((gravityQuad + rotStep) % 4) as GravityQuad;
+                gravityQuad = nextQuad;
+                gravityFlipCooldownUntil = simTime + 0.4;
+                anomalyPortalCooldown.set(ap.id, simTime + (ap.cooldown ?? 1.2));
+                anomalyPortalGlobalLockUntil = simTime + 0.5;
+                if (!prefersReducedMotion) {
+                  camRollImpulse = ap.rotateDir === 'ccw' ? -0.19 : 0.19;
+                }
+
+                const fromX = player.x;
+                const fromY = player.y;
+                const hasExit =
+                  typeof ap.exitX === 'number' && typeof ap.exitY === 'number';
+                if (hasExit) {
+                  player.x = ap.exitX!;
+                  player.y = ap.exitY!;
+                }
+
+                const nextBasis = getGravityBasis(nextQuad);
+                player.vx = -nextBasis.gx * 110 + nextBasis.tx * 75;
+                player.vy = -nextBasis.gy * 110 + nextBasis.ty * 75;
+                player.grounded = false;
+                player.standingPlatformId = null;
+                player.coyoteTimer = 0.14;
+                player.airJumpsRemaining =
+                  (chapter.abilities.doubleJump ? 1 : 0) +
+                  (featherRemaining > 0 ? 1 : 0);
+                inkCastCharges = 2;
+                player.squashX = 0.74;
+                player.squashY = 1.3;
+
+                moveSmearStrokeId += 1;
+                moveSmearLastX = player.x;
+                moveSmearLastY = player.y;
+                trailStrokeId += 1;
+                trailLastX = player.x;
+                trailLastY = player.y;
+
+                replayEvents.push({
+                  t: Math.round(replayElapsedMs),
+                  type: 'gravity',
+                  quad: nextQuad,
+                });
+                if (hasExit) {
+                  replayEvents.push({
+                    t: Math.round(replayElapsedMs),
+                    type: 'warp',
+                    fromX: Math.round(fromX * 10) / 10,
+                    fromY: Math.round(fromY * 10) / 10,
+                    toX: Math.round(player.x * 10) / 10,
+                    toY: Math.round(player.y * 10) / 10,
+                  });
+                  voidBlinkArcs.push({
+                    x1: fromX,
+                    y1: fromY,
+                    x2: player.x,
+                    y2: player.y,
+                    life: 0,
+                    maxLife: 0.44,
+                  });
+                }
+                captureReplayFrame(true);
+
+                const rotColor =
+                  nextQuad === 1
+                    ? '#22D3EE'
+                    : nextQuad === 2
+                      ? '#E879F9'
+                      : nextQuad === 3
+                        ? '#FBBF24'
+                        : '#FB7185';
+                soundEngine.playGravityFlip(nextQuad !== 0);
+                if (hasExit) soundEngine.playInkWarp();
+                addShake(0.28);
+                spawnParticles(fromX, fromY, 12, '#FB7185', 165);
+                spawnParticles(player.x, player.y, 16, rotColor, 200);
+                splashRipples.push({
+                  x: player.x,
+                  y: player.y,
+                  life: 0,
+                  maxLife: 0.42,
+                  maxRadius: 36,
+                  color: rotColor,
+                });
+                const degText =
+                  nextQuad === 0
+                    ? 'Floor · 0°'
+                    : nextQuad === 1
+                      ? 'Left Wall · 90°'
+                      : nextQuad === 2
+                        ? 'Ceiling · 180°'
+                        : 'Right Wall · 270°';
+                spawnFloatingText(
+                  player.x - nextBasis.gx * 26,
+                  player.y - nextBasis.gy * 26,
+                  `${ap.rotateDir === 'ccw' ? '↺' : '↻'} ${degText}`,
+                  rotColor,
+                );
+                break;
+              }
+            }
+          }
+
+          // Ink-Stream Conduits capture check
+          if (!activeInkStream && simTime >= inkStreamCooldownUntil) {
+            for (const st of chapter.inkStreams ?? []) {
+              const dStart = Math.hypot(player.x - st.x1, player.y - st.y1);
+              const dEnd = st.bidirectional
+                ? Math.hypot(player.x - st.x2, player.y - st.y2)
+                : Infinity;
+              if (dStart < 34 || dEnd < 34) {
+                const reverse = dEnd < dStart;
+                const fromX = reverse ? st.x2 : st.x1;
+                const fromY = reverse ? st.y2 : st.y1;
+                const toX = reverse ? st.x1 : st.x2;
+                const toY = reverse ? st.y1 : st.y2;
+                const dist = Math.hypot(toX - fromX, toY - fromY);
+                const streamColor = st.color ?? chapter.theme.accent;
+                activeInkStream = {
+                  id: st.id,
+                  fromX,
+                  fromY,
+                  ctrlX: (fromX + toX) * 0.5,
+                  ctrlY:
+                    Math.min(fromY, toY) -
+                    Math.min(72, Math.max(36, dist * 0.14)),
+                  toX,
+                  toY,
+                  t: 0,
+                  duration: Math.max(0.32, Math.min(0.68, dist / 920)),
+                  color: streamColor,
+                };
+                soundEngine.playInkStream();
+                spawnParticles(fromX, fromY, 12, streamColor, 165);
+                break;
+              }
+            }
+          }
+
+          // Whiteout Erasure Chase advance & collision
+          if (chapter.whiteoutChase?.enabled) {
+            whiteoutPos +=
+              chapter.whiteoutChase.speed * timeDilationScale * dt;
+            const overtaken =
+              chapter.whiteoutChase.axis === 'x'
+                ? player.x - DOT_RADIUS < whiteoutPos - 4
+                : player.y + DOT_RADIUS > whiteoutPos + 4;
+            if (overtaken) {
+              triggerDeath();
+            }
+          }
+
+          // Switches, Pressure Plates & Seal Pylons (supports wall/ceiling mounts)
           for (const sw of chapter.switches) {
+            if (sw.kind === 'hold_plate') continue;
             if (switchActivated.get(sw.id)) continue;
-            const dist = Math.hypot(player.x - sw.x, player.y - (sw.y - 10));
-            if (dist < 28) {
+            const swBasis = getGravityBasis(mountToQuad(sw.mount, 0));
+            const hitX =
+              sw.kind === 'seal_pylon' ? sw.x - swBasis.gx * 14 : sw.x - swBasis.gx * 10;
+            const hitY =
+              sw.kind === 'seal_pylon' ? sw.y - swBasis.gy * 14 : sw.y - swBasis.gy * 10;
+            const dist = Math.hypot(player.x - hitX, player.y - hitY);
+            const hitR = sw.kind === 'seal_pylon' ? 38 : 28;
+            if (dist < hitR) {
               switchActivated.set(sw.id, true);
               replayEvents.push({
                 t: Math.round(replayElapsedMs),
                 type: 'switch',
                 id: sw.id,
               });
-              soundEngine.playSwitch();
-              spawnParticles(sw.x, sw.y - 12, 14, '#10B981', 160);
-              spawnFloatingText(
-                sw.x,
-                sw.y - 34,
-                sw.kind === 'trigger_plate' ? 'Bridge Extended' : 'Gate Unlocked',
-                '#10B981',
-              );
+              if (sw.kind === 'seal_pylon') {
+                soundEngine.playSealShatter();
+                addShake(0.34);
+                bossHitFlashUntil = simTime + 0.45;
+                bossProjectiles.length = 0;
+                spawnParticles(hitX, hitY, 22, '#22D3EE', 210);
+                spawnParticles(hitX, hitY, 12, '#FDE047', 175);
+                spawnFloatingText(
+                  sw.x - swBasis.gx * 34,
+                  sw.y - swBasis.gy * 34,
+                  sw.label ? `${sw.label} Shattered!` : 'Seal Shattered!',
+                  '#FDE047',
+                );
+              } else {
+                soundEngine.playSwitch();
+                spawnParticles(hitX, hitY, 14, '#10B981', 160);
+                spawnFloatingText(
+                  sw.x - swBasis.gx * 32,
+                  sw.y - swBasis.gy * 32,
+                  sw.kind === 'trigger_plate'
+                    ? 'Bridge Extended'
+                    : 'Gate Unlocked',
+                  '#10B981',
+                );
+              }
               if (activeCheckpointId) {
                 const activeSwitches = Array.from(switchActivated.entries())
                   .filter(([, val]) => val)
@@ -2841,7 +3773,160 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             }
           }
 
-          // Hazards: spikes, cyclic pulse_barrier beams, and oscillating saw_orbs (Aegis Ward protects Dot!)
+          // Boss Encounter logic (HP synced to remaining Seal Pylons)
+          if (chapter.bossEncounter) {
+            const boss = chapter.bossEncounter;
+            const sealsLeft = sealPylonSwitches.filter(
+              (sw) => !switchActivated.get(sw.id),
+            ).length;
+            const bossHp = Math.max(0, Math.min(boss.maxHp, sealsLeft));
+
+            if (bossHp !== lastBossHudHp) {
+              lastBossHudHp = bossHp;
+              setBossHud({
+                name: boss.name,
+                title: boss.title,
+                hp: bossHp,
+                maxHp: boss.maxHp,
+              });
+            }
+
+            if (
+              boss.flipsGravityInPhase2 &&
+              !bossPhase2Triggered &&
+              bossHp > 0 &&
+              bossHp <= Math.ceil(boss.maxHp * 0.5)
+            ) {
+              bossPhase2Triggered = true;
+              const targetPhase2Quad = ((initialQuad + 2) % 4) as GravityQuad;
+              if (gravityQuad !== targetPhase2Quad) {
+                gravityQuad = targetPhase2Quad;
+                gravityFlipCooldownUntil = simTime + 0.5;
+                player.grounded = false;
+                player.standingPlatformId = null;
+                if (!prefersReducedMotion) camRollImpulse = 0.2;
+                replayEvents.push({
+                  t: Math.round(replayElapsedMs),
+                  type: 'gravity',
+                  quad: gravityQuad,
+                });
+                soundEngine.playGravityFlip(gravityQuad !== 0);
+              }
+              addShake(0.45);
+              spawnParticles(boss.x, boss.y, 26, '#FDE047', 230);
+              spawnFloatingText(
+                boss.x,
+                boss.y + 56,
+                'PHASE II · GRAVITY INVERTED!',
+                '#FDE047',
+              );
+            }
+
+            if (bossHp <= 0 && !bossDefeatedFxPlayed) {
+              bossDefeatedFxPlayed = true;
+              bossProjectiles.length = 0;
+              wireframeTelegraphUntil.clear();
+              wireframeErasedUntil.clear();
+              if (gravityQuad !== initialQuad) {
+                gravityQuad = initialQuad;
+                if (!prefersReducedMotion) camRollImpulse = -0.18;
+                replayEvents.push({
+                  t: Math.round(replayElapsedMs),
+                  type: 'gravity',
+                  quad: gravityQuad,
+                });
+                soundEngine.playGravityFlip(gravityQuad !== 0);
+              }
+              soundEngine.playBossDefeat();
+              addShake(0.65);
+              spawnParticles(boss.x, boss.y, 40, '#FDE047', 280);
+              spawnParticles(boss.x, boss.y, 28, '#22D3EE', 230);
+              spawnFloatingText(
+                boss.x,
+                boss.y - 32,
+                `${boss.name} Vanquished!`,
+                '#34D399',
+              );
+            } else if (bossHp > 0) {
+              bossAttackTimer -= dt * timeDilationScale;
+              if (bossAttackTimer <= 0) {
+                const inPhase2 = bossHp <= Math.ceil(boss.maxHp * 0.5);
+                bossAttackTimer =
+                  (boss.attackInterval ?? 2.6) * (inPhase2 ? 0.8 : 1);
+
+                // Aimed orb spread toward Dot
+                const angToPlayer = Math.atan2(
+                  player.y - boss.y,
+                  player.x - boss.x,
+                );
+                const spreadAngles = inPhase2 ? [-0.26, 0, 0.26] : [-0.18, 0.18];
+                const projSpeed = inPhase2 ? 275 : 235;
+                for (const offsetAng of spreadAngles) {
+                  const a = angToPlayer + offsetAng;
+                  bossProjectiles.push({
+                    x: boss.x + Math.cos(a) * (boss.radius * 0.65),
+                    y: boss.y + Math.sin(a) * (boss.radius * 0.65),
+                    vx: Math.cos(a) * projSpeed,
+                    vy: Math.sin(a) * projSpeed,
+                    radius: 8.5,
+                    life: 0,
+                    maxLife: 4.5,
+                    color:
+                      boss.style === 'omega_polytope'
+                        ? '#22D3EE'
+                        : boss.style === 'chromatic_weaver'
+                          ? '#34D399'
+                          : '#FB7185',
+                  });
+                }
+
+                // Telegraph temporary wireframe_floor erasure if any exist
+                const wires = chapter.platforms.filter(
+                  (p) =>
+                    p.kind === 'wireframe_floor' &&
+                    !wireframeErasedUntil.has(p.id),
+                );
+                if (wires.length > 0) {
+                  const pick =
+                    wires[Math.floor(Math.random() * wires.length)];
+                  wireframeTelegraphUntil.set(pick.id, simTime + 1.15);
+                  wireframeErasedUntil.set(pick.id, simTime + 3.65);
+                }
+              }
+            }
+
+            // Update boss projectiles & collision
+            for (let i = bossProjectiles.length - 1; i >= 0; i--) {
+              const pr = bossProjectiles[i];
+              pr.life += dt * timeDilationScale;
+              pr.x += pr.vx * dt * timeDilationScale;
+              pr.y += pr.vy * dt * timeDilationScale;
+              if (
+                pr.life >= pr.maxLife ||
+                pr.x < -80 ||
+                pr.x > chapter.worldWidth + 80 ||
+                pr.y < -120 ||
+                pr.y > chapter.worldHeight + 120
+              ) {
+                bossProjectiles.splice(i, 1);
+                continue;
+              }
+              if (
+                Math.hypot(player.x - pr.x, player.y - pr.y) <
+                DOT_RADIUS + pr.radius - 2
+              ) {
+                if (invincibleRemaining > 0 || shieldRemaining > 0) {
+                  spawnParticles(pr.x, pr.y, 10, '#22D3EE', 160);
+                  bossProjectiles.splice(i, 1);
+                } else {
+                  triggerDeath();
+                  break;
+                }
+              }
+            }
+          }
+
+          // Hazards: spikes, cyclic pulse_barrier beams (vertical & horizontal, occluded by Echo), and saw_orbs
           for (const h of chapter.hazards) {
             if (h.kind === 'pulse_barrier') {
               const cycle = Math.max(0.5, h.cycleDuration ?? 2.5);
@@ -2852,21 +3937,59 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   cycle) %
                 cycle;
               if (phase >= activeDur) continue;
-              if (
-                player.x + DOT_RADIUS - 3 > h.x &&
-                player.x - DOT_RADIUS + 3 < h.x + h.w &&
-                player.y + DOT_RADIUS - 2 > h.y &&
-                player.y - DOT_RADIUS + 2 < h.y + h.h
-              ) {
-                if (invincibleRemaining > 0) {
-                  player.vx = player.x < h.x + h.w * 0.5 ? -230 : 230;
-                  player.vy = Math.min(player.vy, -180);
-                  addShake(0.25);
-                  spawnParticles(player.x, player.y, 8, '#38BDF8', 140);
-                } else {
-                  triggerDeath();
+              const isHorizBeam = h.w > h.h;
+              if (isHorizBeam) {
+                const echoBlocksBeam =
+                  Boolean(echoClone) &&
+                  Math.abs(echoClone!.y - (h.y + h.h * 0.5)) <
+                    DOT_RADIUS + h.h * 0.5 + 10 &&
+                  echoClone!.x + DOT_RADIUS > h.x &&
+                  echoClone!.x - DOT_RADIUS < h.x + h.w;
+                const effectiveRightX = echoBlocksBeam
+                  ? Math.max(h.x + 8, echoClone!.x - DOT_RADIUS - 10)
+                  : h.x + h.w;
+                if (
+                  player.x + DOT_RADIUS - 2 > h.x &&
+                  player.x - DOT_RADIUS + 2 < effectiveRightX &&
+                  player.y + DOT_RADIUS - 3 > h.y &&
+                  player.y - DOT_RADIUS + 3 < h.y + h.h
+                ) {
+                  if (invincibleRemaining > 0) {
+                    player.vx = -gBasis.gx * 240;
+                    player.vy = -gBasis.gy * 240;
+                    addShake(0.25);
+                    spawnParticles(player.x, player.y, 8, '#38BDF8', 140);
+                  } else {
+                    triggerDeath();
+                  }
+                  break;
                 }
-                break;
+              } else {
+                const echoBlocksBeam =
+                  Boolean(echoClone) &&
+                  Math.abs(echoClone!.x - (h.x + h.w * 0.5)) <
+                    DOT_RADIUS + h.w * 0.5 + 10 &&
+                  echoClone!.y + DOT_RADIUS > h.y &&
+                  echoClone!.y - DOT_RADIUS < h.y + h.h;
+                const effectiveBottomY = echoBlocksBeam
+                  ? Math.max(h.y + 8, echoClone!.y - DOT_RADIUS - 10)
+                  : h.y + h.h;
+                if (
+                  player.x + DOT_RADIUS - 3 > h.x &&
+                  player.x - DOT_RADIUS + 3 < h.x + h.w &&
+                  player.y + DOT_RADIUS - 2 > h.y &&
+                  player.y - DOT_RADIUS + 2 < effectiveBottomY
+                ) {
+                  if (invincibleRemaining > 0) {
+                    player.vx = player.x < h.x + h.w * 0.5 ? -230 : 230;
+                    player.vy = -gBasis.gy * 210;
+                    addShake(0.25);
+                    spawnParticles(player.x, player.y, 8, '#38BDF8', 140);
+                  } else {
+                    triggerDeath();
+                  }
+                  break;
+                }
               }
               continue;
             }
@@ -2884,7 +4007,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               const orbR = h.radius ?? 13;
               if (Math.hypot(player.x - cx, player.y - cy) < DOT_RADIUS + orbR - 3) {
                 if (invincibleRemaining > 0) {
-                  player.vy = -380;
+                  player.vx = -gBasis.gx * 380;
+                  player.vy = -gBasis.gy * 380;
                   addShake(0.32);
                   spawnParticles(cx, cy, 10, '#38BDF8', 150);
                 } else {
@@ -3070,8 +4194,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               player.y - DOT_RADIUS + 4 < h.y + h.h
             ) {
               if (invincibleRemaining > 0) {
-                player.vy = -380;
-                player.y = h.y - DOT_RADIUS - 2;
+                player.vx = -gBasis.gx * 380;
+                player.vy = -gBasis.gy * 380;
+                if (gBasis.gx === -1) player.x = h.x + h.w + DOT_RADIUS + 2;
+                else if (gBasis.gx === 1) player.x = h.x - DOT_RADIUS - 2;
+                else if (gBasis.gy === -1) player.y = h.y + h.h + DOT_RADIUS + 2;
+                else player.y = h.y - DOT_RADIUS - 2;
                 addShake(0.36);
                 spawnParticles(player.x, player.y, 8, '#38BDF8', 150);
               } else {
@@ -3087,10 +4215,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             for (const blob of inkBlobs) {
               if (!blob.alive) continue;
               if (blob.overlapsDot(player.x, player.y, DOT_RADIUS)) {
-                const isStomp = blob.canBeStompedBy(
+                const isStomp = blob.canBeStompedAlong(
+                  prevPlayerX,
                   prevPlayerY,
+                  player.x,
                   player.y,
+                  preCollisionVx,
                   preCollisionVy,
+                  gBasis.gx,
+                  gBasis.gy,
                 );
 
                 if (invincibleRemaining > 0 || shieldRemaining > 0) {
@@ -3121,11 +4254,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   soundEngine.playInkBlobEncounter('disperse');
                   addShake(0.2);
 
-                  player.y = Math.min(
-                    player.y,
-                    blob.centerY - blob.radius - DOT_RADIUS + 4,
-                  );
-                  player.vy = -420;
+                  if (gBasis.gx !== 0) {
+                    player.x =
+                      blob.x - gBasis.gx * (blob.radius + DOT_RADIUS - 4);
+                    player.vx = -gBasis.gx * 420;
+                  } else {
+                    player.y =
+                      blob.centerY - gBasis.gy * (blob.radius + DOT_RADIUS - 4);
+                    player.vy = -gBasis.gy * 420;
+                  }
                   player.grounded = false;
                   player.coyoteTimer = 0;
                   player.squashX = 1.24;
@@ -3301,25 +4438,45 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             }
           }
 
-          // Checkpoints (forward-only milestone saving)
+          // Checkpoints (forward-only milestone saving + mount gravity quad)
           const currentCpIdx = activeCheckpointId
             ? chapter.checkpoints.findIndex((c) => c.id === activeCheckpointId)
             : -1;
           for (let cpIdx = 0; cpIdx < chapter.checkpoints.length; cpIdx++) {
             const cp = chapter.checkpoints[cpIdx];
             if (cpIdx <= currentCpIdx) continue;
-            const dist = Math.hypot(player.x - cp.x, player.y - (cp.y - 24));
+            const cpQuad = mountToQuad(cp.mount, gravityQuad);
+            const cpBasis = getGravityBasis(cpQuad);
+            const dist = Math.hypot(
+              player.x - (cp.x - cpBasis.gx * 24),
+              player.y - (cp.y - cpBasis.gy * 24),
+            );
             if (dist < 38) {
               activeCheckpointId = cp.id;
-              spawnPos = { x: cp.x, y: cp.y - DOT_RADIUS - 4 };
+              checkpointGravityQuad = cpQuad;
+              spawnPos = {
+                x: cp.x - cpBasis.gx * (DOT_RADIUS + 4),
+                y: cp.y - cpBasis.gy * (DOT_RADIUS + 4),
+              };
               replayEvents.push({
                 t: Math.round(replayElapsedMs),
                 type: 'checkpoint',
                 id: cp.id,
               });
               soundEngine.playCheckpoint();
-              spawnParticles(cp.x, cp.y - 36, 14, '#10B981', 130);
-              spawnFloatingText(cp.x, cp.y - 54, 'Checkpoint Saved', '#10B981');
+              spawnParticles(
+                cp.x - cpBasis.gx * 36,
+                cp.y - cpBasis.gy * 36,
+                14,
+                '#10B981',
+                130,
+              );
+              spawnFloatingText(
+                cp.x - cpBasis.gx * 52,
+                cp.y - cpBasis.gy * 52,
+                'Checkpoint Saved',
+                '#10B981',
+              );
               const activeSwitches = Array.from(switchActivated.entries())
                 .filter(([, val]) => val)
                 .map(([id]) => id);
@@ -3343,7 +4500,29 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             setActiveLore(null);
           }
 
-          // Portal
+          // Sync compact React HUD states for Act V/VI mechanics
+          if (gravityQuad !== lastHudGravityQuad) {
+            lastHudGravityQuad = gravityQuad;
+            setGravityQuadHud(gravityQuad);
+          }
+          if (inkCastCharges !== lastHudInkCastCharges) {
+            lastHudInkCastCharges = inkCastCharges;
+            setInkCastChargesHud(inkCastCharges);
+          }
+          const nextEchoHud: 'ready' | 'active' | 'cooldown' = echoClone
+            ? 'active'
+            : simTime < echoCooldownUntil
+              ? 'cooldown'
+              : 'ready';
+          if (nextEchoHud !== lastHudEchoState) {
+            lastHudEchoState = nextEchoHud;
+            setEchoStateHud(nextEchoHud);
+          }
+
+          // Portal (gated if sealed by Anchor Seals)
+          const sealsLeftCount = chapter.portalLockedBySeals
+            ? sealPylonSwitches.filter((sw) => !switchActivated.get(sw.id)).length
+            : 0;
           const portalDist = Math.hypot(
             player.x - chapter.portal.x,
             player.y - chapter.portal.y,
@@ -3370,11 +4549,34 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           const portalCaptureRadius =
             chapter.act >= 2 && chapter.portal.isGreatAperture ? 42 : 38;
           if (portalDist < portalCaptureRadius) {
-            player.completed = true;
-            portalCaptureElapsed = 0;
-            portalEntryStartX = player.x;
-            portalEntryStartY = player.y;
-            emitLevelProgress(true);
+            if (sealsLeftCount > 0) {
+              if (simTime >= lockedPortalHintCooldown) {
+                lockedPortalHintCooldown = simTime + 1.8;
+                spawnFloatingText(
+                  chapter.portal.x,
+                  chapter.portal.y - 46,
+                  `Break ${sealsLeftCount} Seal${sealsLeftCount > 1 ? 's' : ''} First!`,
+                  '#FB7185',
+                );
+              }
+            } else {
+              player.completed = true;
+              if (chapter.anomalyGravityRotation) {
+                gravityQuad = ((gravityQuad + 1) % 4) as GravityQuad;
+                lastHudGravityQuad = gravityQuad;
+                setGravityQuadHud(gravityQuad);
+                if (!prefersReducedMotion) camRollImpulse = 0.22;
+                replayEvents.push({
+                  t: Math.round(replayElapsedMs),
+                  type: 'gravity',
+                  quad: gravityQuad,
+                });
+                soundEngine.playGravityFlip(gravityQuad !== 0);
+              }
+              portalCaptureElapsed = 0;
+              portalEntryStartX = player.x;
+              portalEntryStartY = player.y;
+              emitLevelProgress(true);
             soundEngine.playInkPortal(
               chapter.visualArchetype ?? chapter.index,
               chapter.theme,
@@ -3383,10 +4585,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             );
             if (chapter.act >= 2 && !prefersReducedMotion) {
               addShake(
-                chapter.act === 4 ? 0.4 : chapter.act === 3 ? 0.34 : 0.26,
+                chapter.act >= 4 ? 0.4 : chapter.act === 3 ? 0.34 : 0.26,
               );
               const sparkCount =
-                chapter.act === 4 ? 22 : chapter.act === 3 ? 18 : 14;
+                chapter.act >= 4 ? 22 : chapter.act === 3 ? 18 : 14;
               for (let k = 0; k < sparkCount; k++) {
                 const ang = (k / sparkCount) * Math.PI * 2;
                 const spd =
@@ -3401,7 +4603,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   size: (chapter.act >= 3 ? 2.7 : 2.4) + Math.random() * 1.9,
                   kind: 'light',
                   color:
-                    chapter.act === 4
+                    chapter.act >= 4
                       ? k % 3 === 0
                         ? '#67E8F9'
                         : k % 3 === 1
@@ -3425,7 +4627,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               chapter.portal.x,
               chapter.portal.y,
               chapter.act >= 3 ? 44 : chapter.act >= 2 ? 36 : 28,
-              chapter.act === 4 ? '#67E8F9' : chapter.theme.accent,
+              chapter.act >= 4 ? '#67E8F9' : chapter.theme.accent,
               chapter.act >= 3 ? 330 : chapter.act >= 2 ? 290 : 260,
             );
             if (completeTimeoutId !== null) {
@@ -3454,6 +4656,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               };
               callbacksRef.current.onCompleteChapter(draft);
             }, Math.round(PORTAL_CAPTURE_DURATION * 1000));
+            }
           }
         } else if (player.completed && chapter.act >= 2) {
           portalCaptureElapsed = Math.min(
@@ -3920,6 +5123,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         shakeTrauma = Math.max(0, shakeTrauma - fxDt * 2.4);
       }
 
+      if (Math.abs(camRollImpulse) > 0.0008) {
+        camRollImpulse *= Math.exp(-5.8 * dt);
+        if (Math.abs(camRollImpulse) < 0.0008) camRollImpulse = 0;
+      } else {
+        camRollImpulse = 0;
+      }
+
       keysJustPressed.clear();
 
       const camFraming = computeCameraFraming(player.x, player.y, viewW, viewH);
@@ -3952,6 +5162,21 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               : camY + (neededCamY - camY) * Math.min(1, 20 * dt);
           }
         }
+
+        const safeMinScreenX = Math.min(130, viewW * 0.24);
+        const safeMaxScreenX = Math.max(viewW - 130, viewW * 0.76);
+        const dotScreenX = player.x - camX;
+        if (dotScreenX < safeMinScreenX) {
+          const neededCamX = Math.max(0, player.x - safeMinScreenX);
+          if (neededCamX < camX) {
+            camX += (neededCamX - camX) * Math.min(1, 18 * dt);
+          }
+        } else if (dotScreenX > safeMaxScreenX) {
+          const neededCamX = Math.min(camFraming.maxCamX, player.x - safeMaxScreenX);
+          if (neededCamX > camX) {
+            camX += (neededCamX - camX) * Math.min(1, 18 * dt);
+          }
+        }
       }
 
       const shakePower = shakeTrauma * shakeTrauma;
@@ -3970,9 +5195,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       const dotSkin = equippedDotSkinRef.current?.dotPalette;
       const bgSkin = equippedBgSkinRef.current?.bgPalette;
 
-      const stageTravelRatio = player.completed
-        ? 1
-        : Math.max(0, Math.min(1, (player.x - chapter.spawn.x) / levelSpan));
+      const stageTravelRatio = computeStageTravelRatio();
       const targetActProgress = Math.max(
         0,
         Math.min(
@@ -4185,6 +5408,44 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.moveTo(sx - 110, sy);
           ctx.lineTo(sx + 110, sy);
           ctx.stroke();
+        } else if (archetype === 9) {
+          // Act V · The Unwritten Margin: Fractured page margin frames & erasure rulers
+          ctx.strokeStyle = themeNow.isLightBg
+            ? 'rgba(15, 23, 42, 0.14)'
+            : 'rgba(251, 113, 133, 0.18)';
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([7, 6]);
+          ctx.strokeRect(baseX + 36, horizonBaseY - 300, 128, 220);
+          ctx.strokeRect(baseX + 276, horizonBaseY - 250, 140, 260);
+          ctx.setLineDash([]);
+          ctx.strokeStyle = themeNow.isLightBg
+            ? 'rgba(225, 29, 72, 0.14)'
+            : 'rgba(248, 250, 252, 0.14)';
+          ctx.beginPath();
+          ctx.moveTo(baseX + 195, horizonBaseY - 340);
+          ctx.lineTo(baseX + 195, horizonBaseY + 90);
+          for (let tick = -300; tick <= 60; tick += 36) {
+            ctx.moveTo(baseX + 188, horizonBaseY + tick);
+            ctx.lineTo(baseX + 202, horizonBaseY + tick);
+          }
+          ctx.stroke();
+        } else if (archetype === 10) {
+          // Act VI · The Fifth Axis: Prismatic polyhedral nexus spires & harmonic ellipses
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.045)';
+          ctx.fillRect(baseX + 28, horizonBaseY - 355, 62, 465);
+          ctx.fillRect(baseX + 365, horizonBaseY - 320, 62, 430);
+          const cx6 = baseX + 228;
+          const cy6 = horizonBaseY - 220;
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.19)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.ellipse(cx6, cy6, 116, 36, 0.42, 0, Math.PI * 2);
+          ctx.ellipse(cx6, cy6, 116, 36, -0.42, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.18)';
+          ctx.beginPath();
+          ctx.arc(cx6, cy6, 76, 0, Math.PI * 2);
+          ctx.stroke();
         } else {
           // Parallax Tear & Hyper-Projection: Perspective depth monoliths & vanishing aperture frames
           ctx.fillStyle = 'rgba(148, 163, 184, 0.045)';
@@ -4314,9 +5575,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             tVerts.push([tx + x3 * 68 * p3, ty + y3 * 68 * p3]);
           }
           ctx.strokeStyle =
-            chapter.act === 4
-              ? 'rgba(103, 232, 249, 0.30)'
-              : 'rgba(192, 132, 252, 0.28)';
+            chapter.act === 6
+              ? 'rgba(52, 211, 153, 0.32)'
+              : chapter.act === 5
+                ? 'rgba(251, 113, 133, 0.30)'
+                : chapter.act === 4
+                  ? 'rgba(103, 232, 249, 0.30)'
+                  : 'rgba(192, 132, 252, 0.28)';
           ctx.lineWidth = 1.3;
           ctx.beginPath();
           for (let i = 0; i < 16; i++) {
@@ -4329,8 +5594,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             }
           }
           ctx.stroke();
-          if (chapter.act === 4) {
-            ctx.strokeStyle = 'rgba(253, 224, 71, 0.22)';
+          if (chapter.act >= 4) {
+            ctx.strokeStyle =
+              chapter.act === 5
+                ? 'rgba(251, 113, 133, 0.24)'
+                : 'rgba(253, 224, 71, 0.24)';
             ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.ellipse(tx, ty, 94, 24, simTime * 0.22, 0, Math.PI * 2);
@@ -4448,6 +5716,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           : 1;
 
       ctx.save();
+      if (!prefersReducedMotion && Math.abs(camRollImpulse) > 0.001) {
+        ctx.translate(viewW * 0.5, viewH * 0.5);
+        ctx.rotate(camRollImpulse);
+        ctx.translate(-viewW * 0.5, -viewH * 0.5);
+      }
       if (portalCamZoom > 1.0005) {
         const focusX = Math.max(
           0,
@@ -4471,6 +5744,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         );
         if (targetPos && targetDef) {
           const active = Boolean(switchActivated.get(sw.id));
+          const swBasis = getGravityBasis(mountToQuad(sw.mount, 0));
           ctx.save();
           ctx.setLineDash([6, 6]);
           ctx.strokeStyle = active
@@ -4478,7 +5752,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             : 'rgba(245, 158, 11, 0.32)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(sw.x, sw.y - 8);
+          ctx.moveTo(sw.x - swBasis.gx * 8, sw.y - swBasis.gy * 8);
           ctx.lineTo(
             targetPos.x + targetDef.w * 0.5,
             targetPos.y + targetDef.h * 0.5,
@@ -4655,18 +5929,60 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           continue;
         }
 
-        if (p.kind === 'gate') {
-          ctx.fillStyle = '#334155';
-          ctx.strokeStyle = '#F59E0B';
+        if (p.kind === 'gate' || p.kind === 'hold_gate') {
+          const isHold = p.kind === 'hold_gate';
+          const stripeColor = isHold ? '#22D3EE' : '#F59E0B';
+          ctx.fillStyle = isHold ? '#16283B' : '#334155';
+          ctx.strokeStyle = stripeColor;
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.roundRect(px, py, p.w, p.h, 3);
           ctx.fill();
           ctx.stroke();
-          // Hazard lock stripes on gate
-          ctx.fillStyle = '#F59E0B';
+          ctx.fillStyle = stripeColor;
           ctx.fillRect(px + 5, py + 12, p.w - 10, 8);
           ctx.fillRect(px + 5, py + p.h - 20, p.w - 10, 8);
+          continue;
+        }
+
+        if (p.kind === 'wireframe_floor') {
+          const telegraphAt = wireframeTelegraphUntil.get(p.id);
+          const erasedAt = wireframeErasedUntil.get(p.id);
+          const isErased =
+            telegraphAt !== undefined &&
+            erasedAt !== undefined &&
+            simTime >= telegraphAt &&
+            simTime < erasedAt;
+          const isTelegraphing =
+            telegraphAt !== undefined &&
+            erasedAt !== undefined &&
+            simTime < telegraphAt;
+
+          ctx.save();
+          if (isErased) {
+            ctx.setLineDash([4, 6]);
+            ctx.strokeStyle = 'rgba(251, 113, 133, 0.32)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(px, py, p.w, p.h);
+            ctx.restore();
+            continue;
+          }
+          const pulseWarn = isTelegraphing
+            ? 0.55 + Math.sin(simTime * 26) * 0.45
+            : 0;
+          ctx.fillStyle = isTelegraphing
+            ? `rgba(244, 63, 94, ${(0.22 + pulseWarn * 0.2).toFixed(2)})`
+            : themeNow.isLightBg
+              ? 'rgba(56, 189, 248, 0.14)'
+              : 'rgba(56, 189, 248, 0.12)';
+          ctx.strokeStyle = isTelegraphing ? '#FB7185' : themeNow.platformStroke;
+          ctx.lineWidth = isTelegraphing ? 2.2 : 1.75;
+          ctx.setLineDash([8, 4]);
+          ctx.beginPath();
+          ctx.roundRect(px, py, p.w, p.h, 3);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
           continue;
         }
 
@@ -4813,20 +6129,311 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
       }
 
-      // Draw Switches & Trigger Plates
-      for (const sw of chapter.switches) {
-        const active = Boolean(switchActivated.get(sw.id));
-        if (sw.kind === 'trigger_plate') {
-          ctx.fillStyle = active ? '#10B981' : '#F59E0B';
+      // Draw Self-Cast Ink Ledges (horizontal or vertical wall ledges)
+      for (const cl of castLedges) {
+        const remainRatio = Math.max(
+          0,
+          Math.min(1, (cl.expiresAt - simTime) / 3.4),
+        );
+        ctx.save();
+        ctx.globalAlpha = remainRatio < 0.28 ? 0.4 + remainRatio * 2.1 : 0.95;
+        ctx.fillStyle = chapter.theme.isLightBg ? '#0F172A' : '#1E293B';
+        ctx.strokeStyle = chapter.theme.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cl.x, cl.y, cl.w, cl.h, 5);
+        ctx.fill();
+        ctx.stroke();
+        // Lifetime decay bar along ledge
+        ctx.fillStyle = chapter.theme.accent;
+        if (cl.h > cl.w) {
+          ctx.fillRect(cl.x + 4, cl.y + 6, 3, (cl.h - 12) * remainRatio);
+        } else {
+          ctx.fillRect(cl.x + 6, cl.y + 4, (cl.w - 12) * remainRatio, 3);
+        }
+        ctx.restore();
+      }
+
+      // Draw Ink-Stream Conduits
+      for (const st of chapter.inkStreams ?? []) {
+        const dist = Math.hypot(st.x2 - st.x1, st.y2 - st.y1);
+        const ctrlX = (st.x1 + st.x2) * 0.5;
+        const ctrlY =
+          Math.min(st.y1, st.y2) - Math.min(72, Math.max(36, dist * 0.14));
+        const stColor = st.color ?? chapter.theme.accent;
+
+        ctx.save();
+        ctx.strokeStyle = stColor;
+        ctx.globalAlpha = 0.25;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(st.x1, st.y1);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, st.x2, st.y2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([10, 8]);
+        ctx.lineDashOffset = prefersReducedMotion ? 0 : -simTime * 68;
+        ctx.beginPath();
+        ctx.moveTo(st.x1, st.y1);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, st.x2, st.y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Stream endpoints
+        for (const [ex, ey, showNode] of [
+          [st.x1, st.y1, true],
+          [st.x2, st.y2, Boolean(st.bidirectional)],
+        ] as const) {
+          ctx.globalAlpha = showNode ? 0.92 : 0.45;
+          ctx.fillStyle = stColor;
           ctx.beginPath();
-          ctx.roundRect(sw.x - 18, sw.y - (active ? 4 : 8), 36, active ? 4 : 8, 3);
+          ctx.arc(ex, ey, showNode ? 10 : 6, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Draw Gravity Prisms (4-way + cw/ccw/flip)
+      for (const gp of chapter.gravityPrisms ?? []) {
+        const bob = prefersReducedMotion ? 0 : Math.sin(simTime * 2.8 + gp.x) * 4;
+        const td = gp.targetDir;
+        const pColor =
+          td === 'up'
+            ? '#E879F9'
+            : td === 'down'
+              ? '#38BDF8'
+              : td === 'left' || td === 'right'
+                ? '#22D3EE'
+                : '#FDE047';
+        ctx.save();
+        ctx.translate(gp.x, gp.y + bob);
+        const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+        halo.addColorStop(0, `${pColor}55`);
+        halo.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(prefersReducedMotion ? 0 : simTime * 1.1);
+        ctx.strokeStyle = pColor;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(13, 0);
+        ctx.lineTo(0, 14);
+        ctx.lineTo(-13, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Directional arrow inside prism
+        ctx.rotate(prefersReducedMotion ? 0 : -simTime * 1.1);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (td === 'up' || td === 'down' || td === 'left' || td === 'right') {
+          const rot =
+            td === 'down'
+              ? 0
+              : td === 'left'
+                ? Math.PI * 0.5
+                : td === 'up'
+                  ? Math.PI
+                  : -Math.PI * 0.5;
+          ctx.rotate(rot);
+          ctx.moveTo(0, -5);
+          ctx.lineTo(0, 5);
+          ctx.moveTo(-4, 1);
+          ctx.lineTo(0, 5);
+          ctx.lineTo(4, 1);
+        } else {
+          ctx.moveTo(0, -6);
+          ctx.lineTo(0, 6);
+          ctx.moveTo(-3.5, -2.5);
+          ctx.lineTo(0, -6);
+          ctx.lineTo(3.5, -2.5);
+          ctx.moveTo(-3.5, 2.5);
+          ctx.lineTo(0, 6);
+          ctx.lineTo(3.5, 2.5);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw Anomaly Ink-Portals (90-degree gravity rotation apertures + optional paired warp tether)
+      for (const ap of chapter.anomalyPortals ?? []) {
+        const readyAt = anomalyPortalCooldown.get(ap.id) ?? 0;
+        const onCd = simTime < readyAt;
+        const apR = ap.radius ?? 22;
+        const isCcw = ap.rotateDir === 'ccw';
+        const rotSign = isCcw ? -1 : 1;
+        const pPrimary = '#E11D48';
+        const pCyan = '#22D3EE';
+
+        if (typeof ap.exitX === 'number' && typeof ap.exitY === 'number') {
+          ctx.save();
+          ctx.globalAlpha = onCd ? 0.2 : 0.42;
+          ctx.strokeStyle = pCyan;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([7, 7]);
+          ctx.lineDashOffset = prefersReducedMotion ? 0 : -simTime * 42;
+          ctx.beginPath();
+          ctx.moveTo(ap.x, ap.y);
+          ctx.quadraticCurveTo(
+            (ap.x + ap.exitX) * 0.5,
+            Math.min(ap.y, ap.exitY) - 42,
+            ap.exitX,
+            ap.exitY,
+          );
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Destination arrival ring
+          ctx.globalAlpha = onCd ? 0.3 : 0.72;
+          ctx.strokeStyle = pCyan;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(ap.exitX, ap.exitY, 12, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#0F172A';
+          ctx.beginPath();
+          ctx.arc(ap.exitX, ap.exitY, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(ap.x, ap.y);
+        ctx.globalAlpha = onCd ? 0.42 : 1;
+
+        const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, apR * 1.9);
+        aura.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
+        aura.addColorStop(0.55, 'rgba(225, 29, 72, 0.36)');
+        aura.addColorStop(1, 'rgba(225, 29, 72, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, apR * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dark Ink-Portal Core
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.arc(0, 0, apR * 0.66, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating square geometric frame
+        const spin = prefersReducedMotion ? 0.25 : simTime * 1.65 * rotSign;
+        ctx.save();
+        ctx.rotate(spin);
+        ctx.strokeStyle = pPrimary;
+        ctx.lineWidth = 2.1;
+        ctx.strokeRect(-apR * 0.86, -apR * 0.86, apR * 1.72, apR * 1.72);
+        ctx.rotate(Math.PI * 0.25);
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-apR * 0.72, -apR * 0.72, apR * 1.44, apR * 1.44);
+        ctx.restore();
+
+        // Crisp 90-degree directional arc + arrowhead inside core
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const aStart = -Math.PI * 0.65;
+        const aEnd = aStart + rotSign * Math.PI * 1.15;
+        ctx.arc(0, 0, apR * 0.42, Math.min(aStart, aEnd), Math.max(aStart, aEnd));
+        ctx.stroke();
+
+        const tipX = Math.cos(aEnd) * apR * 0.42;
+        const tipY = Math.sin(aEnd) * apR * 0.42;
+        const tangAngle = aEnd + rotSign * (Math.PI * 0.5);
+        ctx.fillStyle = pCyan;
+        ctx.beginPath();
+        ctx.moveTo(
+          tipX + Math.cos(tangAngle) * 4.5,
+          tipY + Math.sin(tangAngle) * 4.5,
+        );
+        ctx.lineTo(
+          tipX + Math.cos(tangAngle + 2.4) * 5,
+          tipY + Math.sin(tangAngle + 2.4) * 5,
+        );
+        ctx.lineTo(
+          tipX + Math.cos(tangAngle - 2.4) * 5,
+          tipY + Math.sin(tangAngle - 2.4) * 5,
+        );
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // Draw Switches, Trigger Plates, Hold Plates & Seal Pylons (oriented along mount surface)
+      for (const sw of chapter.switches) {
+        const active =
+          sw.kind === 'hold_plate'
+            ? Boolean(holdPlateDepressed.get(sw.id))
+            : Boolean(switchActivated.get(sw.id));
+        const swQuad = mountToQuad(sw.mount, 0);
+        const swRot = getGravityBasis(swQuad).angleRad;
+        ctx.save();
+        ctx.translate(sw.x, sw.y);
+        ctx.rotate(swRot);
+
+        if (sw.kind === 'trigger_plate' || sw.kind === 'hold_plate') {
+          const plateColor =
+            sw.kind === 'hold_plate'
+              ? active
+                ? '#22D3EE'
+                : '#38BDF8'
+              : active
+                ? '#10B981'
+                : '#F59E0B';
+          ctx.fillStyle = plateColor;
+          ctx.beginPath();
+          ctx.roundRect(-19, -(active ? 4 : 8), 38, active ? 4 : 8, 3);
+          ctx.fill();
+        } else if (sw.kind === 'seal_pylon') {
+          const glowColor = active ? '#475569' : '#FDE047';
+          if (!active) {
+            const pGlow = ctx.createRadialGradient(0, -14, 2, 0, -14, 34);
+            pGlow.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+            pGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = pGlow;
+            ctx.beginPath();
+            ctx.arc(0, -14, 34, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = active ? 'rgba(71, 85, 105, 0.35)' : '#1E293B';
+          ctx.strokeStyle = glowColor;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(0, -28);
+          ctx.lineTo(13, -14);
+          ctx.lineTo(0, 0);
+          ctx.lineTo(-13, -14);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          if (!active) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(0, -14, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
           // Pedestal switch lever
           ctx.fillStyle = '#334155';
-          ctx.fillRect(sw.x - 10, sw.y - 8, 20, 8);
+          ctx.fillRect(-10, -8, 20, 8);
           ctx.save();
-          ctx.translate(sw.x, sw.y - 8);
+          ctx.translate(0, -8);
           ctx.rotate(active ? 0.45 : -0.45);
           ctx.strokeStyle = active ? '#10B981' : '#F59E0B';
           ctx.lineWidth = 3;
@@ -4840,9 +6447,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.fill();
           ctx.restore();
         }
+        ctx.restore();
       }
 
-      // Draw Hazards (Spikes, Cyclic Pulse Barriers, Oscillating Saw-Orbs)
+      // Draw Hazards (Spikes, Horizontal/Vertical Cyclic Pulse Barriers with Echo Occlusion, Oscillating Saw-Orbs)
       const hazardTimeScale =
         timeDilationRemaining > 0 ? TIME_DILATION_SLOW_FACTOR : 1;
       for (const h of chapter.hazards) {
@@ -4855,7 +6463,76 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             cycle;
           const isActive = phase < activeDur;
           const isWarning = !isActive && phase >= cycle - 0.55;
+          const isHorizBeam = h.w > h.h;
+
+          if (isHorizBeam) {
+            const cy = h.y + h.h * 0.5;
+            const echoBlocksBeam =
+              Boolean(echoClone) &&
+              Math.abs(echoClone!.y - cy) < DOT_RADIUS + h.h * 0.5 + 10 &&
+              echoClone!.x + DOT_RADIUS > h.x &&
+              echoClone!.x - DOT_RADIUS < h.x + h.w;
+            const effectiveRightX = echoBlocksBeam
+              ? Math.max(h.x + 8, echoClone!.x - DOT_RADIUS - 10)
+              : h.x + h.w;
+            const beamDrawW = Math.max(0, effectiveRightX - (h.x + 6));
+
+            ctx.fillStyle = isActive
+              ? '#FB7185'
+              : isWarning
+                ? '#FBBF24'
+                : '#475569';
+            ctx.fillRect(h.x, cy - 7, 6, 14);
+            ctx.fillRect(h.x + h.w - 6, cy - 7, 6, 14);
+
+            if (isActive) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
+              ctx.fillRect(h.x + 6, h.y - 4, beamDrawW, h.h + 8);
+              ctx.fillStyle = '#FB7185';
+              ctx.fillRect(h.x + 6, cy - 3, beamDrawW, 6);
+              ctx.fillStyle = '#FFF1F2';
+              ctx.fillRect(h.x + 6, cy - 1.2, beamDrawW, 2.4);
+              if (echoBlocksBeam) {
+                ctx.fillStyle = '#67E8F9';
+                ctx.beginPath();
+                ctx.arc(effectiveRightX, cy, 6 + Math.sin(simTime * 22) * 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(effectiveRightX, cy);
+                ctx.lineTo(h.x + h.w - 6, cy);
+                ctx.stroke();
+              }
+              ctx.restore();
+            } else {
+              ctx.save();
+              ctx.setLineDash([4, 5]);
+              ctx.strokeStyle = isWarning
+                ? `rgba(251, 191, 36, ${(0.55 + Math.sin(simTime * 28) * 0.35).toFixed(2)})`
+                : 'rgba(148, 163, 184, 0.28)';
+              ctx.lineWidth = isWarning ? 2.4 : 1.4;
+              ctx.beginPath();
+              ctx.moveTo(h.x + 6, cy);
+              ctx.lineTo(h.x + h.w - 6, cy);
+              ctx.stroke();
+              ctx.restore();
+            }
+            continue;
+          }
+
           const cx = h.x + h.w * 0.5;
+          const echoBlocksBeam =
+            Boolean(echoClone) &&
+            Math.abs(echoClone!.x - cx) < DOT_RADIUS + h.w * 0.5 + 10 &&
+            echoClone!.y + DOT_RADIUS > h.y &&
+            echoClone!.y - DOT_RADIUS < h.y + h.h;
+          const effectiveBottomY = echoBlocksBeam
+            ? Math.max(h.y + 8, echoClone!.y - DOT_RADIUS - 10)
+            : h.y + h.h;
+          const beamDrawH = Math.max(0, effectiveBottomY - (h.y + 6));
 
           // Emitter nodes (top & bottom)
           ctx.fillStyle = isActive
@@ -4869,11 +6546,25 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           if (isActive) {
             ctx.save();
             ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
-            ctx.fillRect(h.x - 4, h.y + 6, h.w + 8, h.h - 12);
+            ctx.fillRect(h.x - 4, h.y + 6, h.w + 8, beamDrawH);
             ctx.fillStyle = '#FB7185';
-            ctx.fillRect(cx - 3, h.y + 6, 6, h.h - 12);
+            ctx.fillRect(cx - 3, h.y + 6, 6, beamDrawH);
             ctx.fillStyle = '#FFF1F2';
-            ctx.fillRect(cx - 1.2, h.y + 6, 2.4, h.h - 12);
+            ctx.fillRect(cx - 1.2, h.y + 6, 2.4, beamDrawH);
+            if (echoBlocksBeam) {
+              // Occlusion spark crown where Echo blocks beam
+              ctx.fillStyle = '#67E8F9';
+              ctx.beginPath();
+              ctx.arc(cx, effectiveBottomY, 6 + Math.sin(simTime * 22) * 2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.setLineDash([4, 4]);
+              ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(cx, effectiveBottomY);
+              ctx.lineTo(cx, h.y + h.h - 6);
+              ctx.stroke();
+            }
             ctx.restore();
           } else {
             ctx.save();
@@ -5006,17 +6697,140 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
 
         ctx.fillStyle = chapter.theme.hazardColor;
-        const count = Math.max(2, Math.floor(h.w / 12));
-        const step = h.w / count;
+        const spikeDir = h.direction ?? 'up';
         ctx.beginPath();
-        for (let i = 0; i < count; i++) {
-          const sx = h.x + i * step;
-          ctx.moveTo(sx, h.y + h.h);
-          ctx.lineTo(sx + step * 0.5, h.y);
-          ctx.lineTo(sx + step, h.y + h.h);
+        if (spikeDir === 'left' || spikeDir === 'right') {
+          const count = Math.max(2, Math.floor(h.h / 12));
+          const step = h.h / count;
+          for (let i = 0; i < count; i++) {
+            const sy = h.y + i * step;
+            if (spikeDir === 'right') {
+              ctx.moveTo(h.x, sy);
+              ctx.lineTo(h.x + h.w, sy + step * 0.5);
+              ctx.lineTo(h.x, sy + step);
+            } else {
+              ctx.moveTo(h.x + h.w, sy);
+              ctx.lineTo(h.x, sy + step * 0.5);
+              ctx.lineTo(h.x + h.w, sy + step);
+            }
+          }
+        } else {
+          const count = Math.max(2, Math.floor(h.w / 12));
+          const step = h.w / count;
+          const down = spikeDir === 'down';
+          for (let i = 0; i < count; i++) {
+            const sx = h.x + i * step;
+            if (down) {
+              ctx.moveTo(sx, h.y);
+              ctx.lineTo(sx + step * 0.5, h.y + h.h);
+              ctx.lineTo(sx + step, h.y);
+            } else {
+              ctx.moveTo(sx, h.y + h.h);
+              ctx.lineTo(sx + step * 0.5, h.y);
+              ctx.lineTo(sx + step, h.y + h.h);
+            }
+          }
         }
         ctx.closePath();
         ctx.fill();
+      }
+
+      // Draw Boss Encounter Polytope & Projectiles
+      if (chapter.bossEncounter) {
+        const boss = chapter.bossEncounter;
+        const sealsLeft = sealPylonSwitches.filter(
+          (sw) => !switchActivated.get(sw.id),
+        ).length;
+        const bossHp = Math.max(0, Math.min(boss.maxHp, sealsLeft));
+        if (bossHp > 0) {
+          const hoverY = prefersReducedMotion ? 0 : Math.sin(simTime * 2.1) * 7;
+          const bx = boss.x;
+          const by = boss.y + hoverY;
+          const r = boss.radius;
+          const hurt = simTime < bossHitFlashUntil;
+          const coreColor = hurt
+            ? '#FFFFFF'
+            : boss.style === 'omega_polytope'
+              ? '#FDE047'
+              : boss.style === 'chromatic_weaver'
+                ? '#34D399'
+                : '#FB7185';
+          const ringColor =
+            boss.style === 'omega_polytope'
+              ? '#22D3EE'
+              : boss.style === 'chromatic_weaver'
+                ? '#FBBF24'
+                : '#F43F5E';
+
+          ctx.save();
+          ctx.translate(bx, by);
+          const bHalo = ctx.createRadialGradient(0, 0, r * 0.25, 0, 0, r * 2.1);
+          bHalo.addColorStop(0, `${coreColor}66`);
+          bHalo.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = bHalo;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(
+            0,
+            0,
+            Math.max(0.01, r * 1.45),
+            Math.max(0.01, r * 0.48),
+            simTime * 0.9,
+            0,
+            Math.PI * 2,
+          );
+          ctx.stroke();
+
+          ctx.strokeStyle = coreColor;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.ellipse(
+            0,
+            0,
+            Math.max(0.01, r * 1.35),
+            Math.max(0.01, r * 0.44),
+            -simTime * 1.25 + 0.6,
+            0,
+            Math.PI * 2,
+          );
+          ctx.stroke();
+
+          const bProj = OCTA_VERTS.map((v) =>
+            rotateAndProject(v, 0.5, simTime * 1.5, r * 0.72, 0, 0),
+          );
+          ctx.fillStyle = 'rgba(11, 15, 28, 0.85)';
+          ctx.strokeStyle = coreColor;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (const [a, b] of OCTA_EDGES) {
+            ctx.moveTo(bProj[a][0], bProj[a][1]);
+            ctx.lineTo(bProj[b][0], bProj[b][1]);
+          }
+          ctx.stroke();
+          ctx.fillStyle = coreColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        for (const pr of bossProjectiles) {
+          ctx.save();
+          ctx.fillStyle = pr.color;
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.radius * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
       // Draw Patrolling Ink-Blobs
@@ -5030,45 +6844,45 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         );
       }
 
-      // Draw Checkpoints
+      // Draw Checkpoints (oriented cleanly along mount surface)
       for (const cp of chapter.checkpoints) {
         const active = activeCheckpointId === cp.id;
+        const cpQuad = mountToQuad(cp.mount, 0);
+        const cpRot = getGravityBasis(cpQuad).angleRad;
+        ctx.save();
+        ctx.translate(cp.x, cp.y);
+        ctx.rotate(cpRot);
+
         if (active) {
-          const halo = ctx.createRadialGradient(
-            cp.x,
-            cp.y - 24,
-            4,
-            cp.x,
-            cp.y - 24,
-            34,
-          );
+          const halo = ctx.createRadialGradient(0, -24, 4, 0, -24, 34);
           halo.addColorStop(0, 'rgba(16, 185, 129, 0.32)');
           halo.addColorStop(1, 'rgba(16, 185, 129, 0)');
           ctx.fillStyle = halo;
           ctx.beginPath();
-          ctx.arc(cp.x, cp.y - 24, 34, 0, Math.PI * 2);
+          ctx.arc(0, -24, 34, 0, Math.PI * 2);
           ctx.fill();
         }
 
         // Base plinth
         ctx.fillStyle = active ? '#10B981' : chapter.theme.inkSecondary;
-        ctx.fillRect(cp.x - 8, cp.y - 4, 16, 4);
+        ctx.fillRect(-8, -4, 16, 4);
 
         ctx.strokeStyle = active ? '#10B981' : chapter.theme.inkSecondary;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(cp.x, cp.y);
-        ctx.lineTo(cp.x, cp.y - 44);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -44);
         ctx.stroke();
 
         const wave = active ? Math.sin(simTime * 5) * 2.2 : 0;
         ctx.fillStyle = active ? '#10B981' : chapter.theme.inkSecondary;
         ctx.beginPath();
-        ctx.moveTo(cp.x, cp.y - 44);
-        ctx.lineTo(cp.x + 20, cp.y - 36 + wave);
-        ctx.lineTo(cp.x, cp.y - 28);
+        ctx.moveTo(0, -44);
+        ctx.lineTo(20, -36 + wave);
+        ctx.lineTo(0, -28);
         ctx.closePath();
         ctx.fill();
+        ctx.restore();
       }
 
       // Draw Lore Beacons
@@ -5328,6 +7142,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       }
 
       // Draw Portal
+      const lockedSealsTotal = chapter.portalLockedBySeals
+        ? sealPylonSwitches.length
+        : 0;
+      const lockedSealsRemaining = chapter.portalLockedBySeals
+        ? sealPylonSwitches.filter((sw) => !switchActivated.get(sw.id)).length
+        : 0;
       renderStagePortal({
         ctx,
         portalX: chapter.portal.x,
@@ -5341,7 +7161,46 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         proximity: portalProximity,
         captureProgress: portalCaptureRatio,
         prefersReducedMotion,
+        lockedSealsRemaining,
+        lockedSealsTotal,
       });
+
+      // Draw Active Temporal Echo Clone & Trailing Ghost Ribbon
+      if (echoClone) {
+        const echoRemain = Math.max(
+          0,
+          Math.min(1, (echoClone.expiresAt - simTime) / 3.5),
+        );
+        ctx.save();
+        if (echoClone.trailSnapshot.length > 1) {
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.32)';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          echoClone.trailSnapshot.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.stroke();
+        }
+        ctx.translate(echoClone.x, echoClone.y);
+        ctx.rotate(getGravityBasis(echoClone.gravityQuad).angleRad);
+        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.35 + echoRemain * 0.55).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, DOT_RADIUS + 8, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * echoRemain);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(34, 211, 238, ${(0.32 + echoRemain * 0.45).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, DOT_RADIUS * 0.96, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ECFEFF';
+        ctx.beginPath();
+        ctx.arc(-3.2, -1, 1.8, 0, Math.PI * 2);
+        ctx.arc(3.2, -1, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       // Context-Aware Shimmering Path Hint (unlocked after 3 deaths in this 2D level)
       if (hintActiveRef.current && player.deadTimer <= 0 && !player.completed) {
@@ -5747,13 +7606,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.globalAlpha = Math.max(0, 1 - portalCaptureRatio * 0.9);
         }
 
-        // Sovereign Twin 4D Hyper-Ring Crown Halo (all Acts for Sovereign skins, or Act IV climax)
-        if (sovereignActive || chapter.act === 4) {
+        // Sovereign Twin 4D Hyper-Ring Crown Halo (all Acts for Sovereign skins, or Act IV+ climax)
+        if (sovereignActive || chapter.act >= 4) {
           const spin = prefersReducedMotion ? 0.35 : simTime * 1.15;
           const ringAColor =
             sovereignActive && auraPal
               ? (dotSkin?.trailRimColor ?? auraPal.particleColors[1])
-              : 'rgba(103, 232, 249, 0.76)';
+              : chapter.act === 5
+                ? 'rgba(251, 113, 133, 0.78)'
+                : chapter.act === 6
+                  ? 'rgba(52, 211, 153, 0.80)'
+                  : 'rgba(103, 232, 249, 0.76)';
           const ringBColor =
             sovereignActive && auraPal
               ? auraPal.particleColors[0]
@@ -5925,6 +7788,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.fill();
         }
 
+        const drawBasis = getGravityBasis(gravityQuad);
+        ctx.rotate(drawBasis.angleRad);
         ctx.scale(player.squashX, player.squashY);
         const isDarkSovereignCore = isDarkCoreSovereignSkin(
           equippedDotSkinRef.current?.id,
@@ -5975,14 +7840,20 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.fill();
         }
 
+        const cosA = Math.cos(drawBasis.angleRad);
+        const sinA = Math.sin(drawBasis.angleRad);
+        const localVx = player.vx * cosA + player.vy * sinA;
+        const localVy = -player.vx * sinA + player.vy * cosA;
+        const localFacing = gravityQuad === 2 ? -player.facing : player.facing;
         const lookX =
-          player.facing * 2.8 + Math.max(-2, Math.min(2, player.vx * 0.008));
-        const lookY = Math.max(-2.5, Math.min(2.5, player.vy * 0.005));
+          localFacing * 2.8 + Math.max(-2, Math.min(2, localVx * 0.008));
+        const lookY = Math.max(-2.5, Math.min(2.5, localVy * 0.005));
         const eyeH = player.blinkTimer < 0 ? 0.6 : 2.6;
+        const eyeYOffset = lookY - 1;
         ctx.fillStyle = themeNow.dotEyeColor;
         ctx.beginPath();
-        ctx.ellipse(lookX - 3.2, lookY - 1, 2.0, eyeH, 0, 0, Math.PI * 2);
-        ctx.ellipse(lookX + 3.2, lookY - 1, 2.0, eyeH, 0, 0, Math.PI * 2);
+        ctx.ellipse(lookX - 3.2, eyeYOffset, 2.0, eyeH, 0, 0, Math.PI * 2);
+        ctx.ellipse(lookX + 3.2, eyeYOffset, 2.0, eyeH, 0, 0, Math.PI * 2);
         ctx.fill();
 
         if (sovereignActive && eyeH > 1.2) {
@@ -5990,14 +7861,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             ? 'rgba(255, 255, 255, 0.92)'
             : 'rgba(255, 255, 255, 0.85)';
           ctx.beginPath();
-          ctx.arc(lookX - 3.7, lookY - 2.0, 0.68, 0, Math.PI * 2);
-          ctx.arc(lookX + 2.7, lookY - 2.0, 0.68, 0, Math.PI * 2);
+          ctx.arc(lookX - 3.7, eyeYOffset - 1.0, 0.68, 0, Math.PI * 2);
+          ctx.arc(lookX + 2.7, eyeYOffset - 1.0, 0.68, 0, Math.PI * 2);
           ctx.fill();
         }
 
         ctx.restore();
 
-        // Subtle Airborne Double-Jump Readiness Arc beneath Dot
+        // Subtle Airborne Double-Jump Readiness Arc beneath Dot along gravity plane
         if (
           chapter.abilities.doubleJump &&
           !player.grounded &&
@@ -6005,6 +7876,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ) {
           ctx.save();
           ctx.translate(player.x, player.y);
+          ctx.rotate(drawBasis.angleRad);
           ctx.strokeStyle =
             dotSkin?.trailRimColor ??
             (themeNow.isLightBg
@@ -6017,6 +7889,45 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.stroke();
           ctx.restore();
         }
+      }
+
+      // Draw Whiteout Erasure Chase Wall
+      if (chapter.whiteoutChase?.enabled) {
+        ctx.save();
+        if (chapter.whiteoutChase.axis === 'x') {
+          const edgeX = whiteoutPos;
+          const wallGrad = ctx.createLinearGradient(edgeX - 180, 0, edgeX, 0);
+          wallGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+          wallGrad.addColorStop(0.8, 'rgba(248, 250, 252, 0.94)');
+          wallGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+          ctx.fillRect(-400, -300, Math.max(0, edgeX + 220), chapter.worldHeight + 600);
+          ctx.fillStyle = wallGrad;
+          ctx.fillRect(edgeX - 180, -300, 180, chapter.worldHeight + 600);
+          ctx.strokeStyle = '#FB7185';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let wy = -200; wy <= chapter.worldHeight + 200; wy += 24) {
+            const jx = edgeX + Math.sin(simTime * 14 + wy * 0.08) * 6;
+            if (wy === -200) ctx.moveTo(jx, wy);
+            else ctx.lineTo(jx, wy);
+          }
+          ctx.stroke();
+        } else {
+          const edgeY = whiteoutPos;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+          ctx.fillRect(-300, edgeY, chapter.worldWidth + 600, chapter.worldHeight + 500);
+          ctx.strokeStyle = '#22D3EE';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let wx = -100; wx <= chapter.worldWidth + 100; wx += 28) {
+            const jy = edgeY + Math.sin(simTime * 14 + wx * 0.07) * 6;
+            if (wx === -100) ctx.moveTo(wx, jy);
+            else ctx.lineTo(wx, jy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // End world camera transform
@@ -6193,7 +8104,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       const dialogueNpc = activeDialogueRef.current?.npc;
       const nearbyMonarchNpc = nearbyNpcRef.current;
-      const isMonarchAct = chapter.act === 3 || chapter.act === 4;
+      const isMonarchAct = chapter.act >= 3;
       const isMonarchDialogue =
         isMonarchAct &&
         Boolean(
@@ -6308,6 +8219,34 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         />
       )}
 
+      {/* Boss Arena Seals & HP Bar */}
+      {!isReplayMode && bossHud && (
+        <div className="pointer-events-none fixed top-[3.75rem] left-1/2 -translate-x-1/2 z-20 w-[min(420px,88vw)] px-4 py-2 rounded-xl bg-slate-950/90 border border-rose-400/40 shadow-xl">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-white truncate">
+              {bossHud.name}
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-amber-300 shrink-0">
+              {bossHud.hp > 0
+                ? `${bossHud.hp}/${bossHud.maxHp} Seals`
+                : 'Aperture Open!'}
+            </span>
+          </div>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            {Array.from({ length: bossHud.maxHp }, (_, idx) => (
+              <div
+                key={idx}
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  idx < bossHud.hp
+                    ? 'bg-gradient-to-r from-rose-500 to-amber-400'
+                    : 'bg-white/10'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Animated Level Title Card */}
       {!isReplayMode && (
         <LevelTitleCard
@@ -6319,13 +8258,21 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 ? 'Act II'
                 : chapter.act === 3
                   ? 'Act III'
-                  : 'Act IV'
+                  : chapter.act === 4
+                    ? 'Act IV'
+                    : chapter.act === 5
+                      ? 'Act V'
+                      : 'Act VI'
           } · ${
             chapter.stageKind === 'level'
               ? 'Level'
               : chapter.stageKind === 'trial'
                 ? 'Trial'
-                : 'Domain'
+                : chapter.stageKind === 'domain'
+                  ? 'Domain'
+                  : chapter.stageKind === 'anomaly'
+                    ? 'Anomaly'
+                    : 'Singularity'
           } ${chapter.stageNumber} of ${chapter.stageTotal} · ${chapter.difficultyTier}`}
           title={chapter.title}
           description={chapter.atmosphere}
@@ -6392,34 +8339,164 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         </div>
       )}
 
+      {/* Gravity Compass HUD Readout (Active on Anomaly & Gravity-Shift Stages) */}
+      {(chapter.abilities.gravityRotate ||
+        chapter.abilities.gravityFlip ||
+        chapter.anomalyGravityRotation ||
+        (chapter.anomalyPortals?.length ?? 0) > 0) && (() => {
+        const gLabel =
+          gravityQuadHud === 0
+            ? 'Floor · 0°'
+            : gravityQuadHud === 1
+              ? 'Left Wall · 90°'
+              : gravityQuadHud === 2
+                ? 'Ceiling · 180°'
+                : 'Right Wall · 270°';
+        const arrowDeg =
+          gravityQuadHud === 0
+            ? 0
+            : gravityQuadHud === 1
+              ? 90
+              : gravityQuadHud === 2
+                ? 180
+                : 270;
+        const accentHex =
+          gravityQuadHud === 0
+            ? '#FB7185'
+            : gravityQuadHud === 1
+              ? '#22D3EE'
+              : gravityQuadHud === 2
+                ? '#E879F9'
+                : '#FBBF24';
+        return (
+          <div
+            aria-label={`Gravity orientation: ${gLabel}`}
+            className={`pointer-events-none fixed ${
+              bossHud
+                ? 'top-[7.4rem] sm:top-[4.15rem]'
+                : 'top-[max(4.15rem,calc(env(safe-area-inset-top)+3.5rem))]'
+            } right-3 sm:right-5 z-20 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border shadow-md whitespace-nowrap transition-colors ${
+              activeTheme.isLightBg
+                ? 'bg-slate-950/90 text-slate-100 border-rose-500/40'
+                : 'bg-slate-950/85 text-slate-100 border-white/15'
+            }`}
+          >
+            <svg
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              className="w-4 h-4 shrink-0 transition-transform duration-300"
+              style={{ transform: `rotate(${arrowDeg}deg)`, color: accentHex }}
+            >
+              <circle
+                cx="10"
+                cy="10"
+                r="8.25"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.35"
+                strokeWidth="1.4"
+              />
+              <path
+                d="M10 4.5v9.5m0 0-3.25-3.25M10 14l3.25-3.25"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="font-mono tabular-nums text-[11px] font-semibold tracking-tight">
+              {gLabel}
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Bottom Controls Legend (Desktop) */}
       {!isReplayMode && (
         <div
-          className={`pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-10 hidden md:flex items-center gap-4 px-4 py-1.5 rounded-lg text-xs whitespace-nowrap ${
+          className={`pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-10 hidden md:flex items-center gap-3.5 px-4 py-1.5 rounded-lg text-xs whitespace-nowrap ${
             activeTheme.isLightBg
               ? 'bg-slate-900/10 text-slate-800'
               : 'bg-black/40 text-slate-300 border border-white/10'
           }`}
         >
-          <span>Move: ← / →</span>
+          <span>
+            Move: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveRight, 1)}
+          </span>
           <span aria-hidden="true">·</span>
-          <span>Jump / 2× Jump: ↑ / Space</span>
+          <span>
+            Jump / 2× Jump: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 2)}
+          </span>
           {chapter.abilities.phaseShift && (
             <>
               <span aria-hidden="true">·</span>
               <span>
-                Phase: Ctrl / E ({phasePlaneB ? 'Copper Plane' : 'Cobalt Plane'})
+                Phase: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.phase, 2)} (
+                {phasePlaneB ? 'Copper' : 'Cobalt'})
+              </span>
+            </>
+          )}
+          {chapter.abilities.echoClone && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                Echo: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.echo, 2)} (
+                {echoStateHud === 'active'
+                  ? 'Active'
+                  : echoStateHud === 'cooldown'
+                    ? 'Wait'
+                    : 'Ready'}
+                )
+              </span>
+            </>
+          )}
+          {chapter.abilities.inkCast && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                Ink Ledge: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.inkCast, 2)} ({inkCastChargesHud}/2)
+              </span>
+            </>
+          )}
+          {(chapter.abilities.gravityRotate ||
+            chapter.abilities.gravityFlip ||
+            gravityQuadHud !== 0) && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`font-semibold ${
+                  gravityQuadHud === 0
+                    ? activeTheme.isLightBg
+                      ? 'text-rose-700'
+                      : 'text-rose-300'
+                    : gravityQuadHud === 1
+                      ? 'text-cyan-400'
+                      : gravityQuadHud === 2
+                        ? 'text-fuchsia-400'
+                        : 'text-amber-400'
+                }`}
+              >
+                Gravity:{' '}
+                {gravityQuadHud === 0
+                  ? '0°'
+                  : gravityQuadHud === 1
+                    ? '90°'
+                    : gravityQuadHud === 2
+                      ? '180°'
+                      : '270°'}
               </span>
             </>
           )}
           <span aria-hidden="true">·</span>
-          <span>Talk: F</span>
+          <span>Talk: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.interact, 1)}</span>
           <span aria-hidden="true">·</span>
-          <span>Retry: R</span>
+          <span>Retry: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.retry, 1)}</span>
           {hintAvailable && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Hint: H</span>
+              <span>Hint: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.hint, 1)}</span>
             </>
           )}
         </div>
@@ -6472,173 +8549,417 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         </div>
       )}
 
-      {/* Mobile Dual-Thumb Circular Ergonomic Controls */}
-      {!isReplayMode && !activeDialogue && (
-        <div className="md:hidden fixed inset-x-3 bottom-[max(0.85rem,env(safe-area-inset-bottom))] z-20 flex items-end justify-between pointer-events-none select-none">
-          {/* Left Thumb Cluster: Quick Retry / Hint + Continuous Slide Directional Rocker */}
-          <div className="flex flex-col items-start gap-2.5 pointer-events-auto touch-none">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Retry from checkpoint"
-                onPointerDown={() => {
-                  soundEngine.unlock();
-                  touchInputRef.current.retryJustPressed = true;
-                }}
-                className={`w-10 h-10 rounded-full border flex items-center justify-center text-sm font-semibold active:scale-90 transition-transform touch-none ${
-                  activeTheme.isLightBg
-                    ? 'bg-slate-900/85 text-amber-200 border-slate-900/25 shadow-md'
-                    : 'bg-slate-900/85 text-slate-200 border-white/20 shadow-lg'
-                }`}
-              >
-                ↺
-              </button>
+      {/* Customizable On-Screen Control Icons */}
+      {!isReplayMode &&
+        !activeDialogue &&
+        effectiveControlProfile.visibilityMode !== 'hidden' && (
+          <div
+            className={`${
+              effectiveControlProfile.visibilityMode === 'always'
+                ? 'fixed'
+                : 'md:hidden fixed'
+            } inset-0 z-20 pointer-events-none select-none`}
+          >
+            {/* 1. Movement Control (Sliding Rocker or Split Tap Buttons) */}
+            {effectiveControlProfile.icons.move.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.move;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'move');
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
 
-              {hintAvailable && onToggleHint && (
-                <button
-                  type="button"
-                  aria-label={hintActive ? 'Hide path hint' : 'Show path hint'}
-                  aria-pressed={hintActive}
-                  onPointerDown={() => {
-                    soundEngine.unlock();
-                    onToggleHint();
-                  }}
-                  className={`h-10 px-3.5 rounded-full border flex items-center justify-center text-xs font-semibold active:scale-95 transition-transform touch-none ${
-                    hintActive
-                      ? 'bg-sky-400/90 text-slate-950 border-sky-200 shadow-lg'
-                      : 'bg-slate-900/85 text-amber-200 border-amber-400/50 shadow-lg'
-                  }`}
-                >
-                  Hint
-                </button>
-              )}
-            </div>
-
-            <div
-              ref={rockerRef}
-              role="group"
-              aria-label="Horizontal movement rocker"
-              onPointerDown={(e) => {
-                soundEngine.unlock();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                applyRockerPointer(e.clientX);
-              }}
-              onPointerMove={(e) => {
-                if (e.buttons === 0 && e.pointerType === 'mouse') return;
-                if (
-                  e.currentTarget.hasPointerCapture(e.pointerId) ||
-                  e.pointerType !== 'mouse'
-                ) {
-                  applyRockerPointer(e.clientX);
+                if (effectiveControlProfile.movementStyle === 'split') {
+                  return (
+                    <div
+                      style={style}
+                      className="absolute flex items-center gap-3 pointer-events-auto touch-none"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Move Left"
+                        onPointerDown={(e) => {
+                          soundEngine.unlock();
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          touchInputRef.current.left = true;
+                          touchInputRef.current.right = false;
+                          setTouchMoveVisual('left');
+                        }}
+                        onPointerUp={(e) => {
+                          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                          }
+                          touchInputRef.current.left = false;
+                          setTouchMoveVisual((prev) =>
+                            prev === 'left' ? null : prev,
+                          );
+                        }}
+                        onPointerCancel={() => {
+                          touchInputRef.current.left = false;
+                          setTouchMoveVisual(null);
+                        }}
+                        className={`w-[56px] h-[56px] ${shapeClass} border flex items-center justify-center shadow-xl active:scale-95 transition-transform touch-none ${
+                          touchMoveVisual === 'left'
+                            ? 'bg-amber-500 text-slate-950 border-amber-200'
+                            : accentClass
+                        }`}
+                      >
+                        <ControlIconGlyph glyph={cfg.glyph} side="left" className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Move Right"
+                        onPointerDown={(e) => {
+                          soundEngine.unlock();
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          touchInputRef.current.right = true;
+                          touchInputRef.current.left = false;
+                          setTouchMoveVisual('right');
+                        }}
+                        onPointerUp={(e) => {
+                          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                          }
+                          touchInputRef.current.right = false;
+                          setTouchMoveVisual((prev) =>
+                            prev === 'right' ? null : prev,
+                          );
+                        }}
+                        onPointerCancel={() => {
+                          touchInputRef.current.right = false;
+                          setTouchMoveVisual(null);
+                        }}
+                        className={`w-[56px] h-[56px] ${shapeClass} border flex items-center justify-center shadow-xl active:scale-95 transition-transform touch-none ${
+                          touchMoveVisual === 'right'
+                            ? 'bg-amber-500 text-slate-950 border-amber-200'
+                            : accentClass
+                        }`}
+                      >
+                        <ControlIconGlyph glyph={cfg.glyph} side="right" className="w-5 h-5" />
+                      </button>
+                    </div>
+                  );
                 }
-              }}
-              onPointerUp={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                }
-                clearRockerPointer();
-              }}
-              onPointerCancel={() => {
-                clearRockerPointer();
-              }}
-              className={`flex items-center gap-2 p-1.5 rounded-full border shadow-xl touch-none ${
-                activeTheme.isLightBg
-                  ? 'bg-slate-900/85 border-slate-900/25'
-                  : 'bg-slate-950/80 border-white/15'
-              }`}
-            >
-              <div
-                aria-label="Move Left"
-                className={`w-[54px] h-[54px] rounded-full border flex items-center justify-center text-lg font-bold transition-transform pointer-events-none ${
-                  touchMoveVisual === 'left'
-                    ? 'bg-amber-500 text-slate-950 border-amber-200 scale-95'
-                    : 'bg-white/10 text-white border-white/15'
-                }`}
-              >
-                ←
-              </div>
-              <div
-                aria-label="Move Right"
-                className={`w-[54px] h-[54px] rounded-full border flex items-center justify-center text-lg font-bold transition-transform pointer-events-none ${
-                  touchMoveVisual === 'right'
-                    ? 'bg-amber-500 text-slate-950 border-amber-200 scale-95'
-                    : 'bg-white/10 text-white border-white/15'
-                }`}
-              >
-                →
-              </div>
-            </div>
+
+                return (
+                  <div
+                    ref={rockerRef}
+                    role="group"
+                    aria-label="Horizontal movement rocker"
+                    style={style}
+                    onPointerDown={(e) => {
+                      soundEngine.unlock();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      applyRockerPointer(e.clientX);
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons === 0 && e.pointerType === 'mouse') return;
+                      if (
+                        e.currentTarget.hasPointerCapture(e.pointerId) ||
+                        e.pointerType !== 'mouse'
+                      ) {
+                        applyRockerPointer(e.clientX);
+                      }
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      clearRockerPointer();
+                    }}
+                    onPointerCancel={() => {
+                      clearRockerPointer();
+                    }}
+                    className={`absolute flex items-center gap-2 p-1.5 ${shapeClass} border shadow-xl pointer-events-auto touch-none ${
+                      cfg.accent === 'default' && activeTheme.isLightBg
+                        ? 'bg-slate-900/85 border-slate-900/25'
+                        : cfg.accent === 'default'
+                          ? 'bg-slate-950/80 border-white/15'
+                          : accentClass
+                    }`}
+                  >
+                    <div
+                      aria-label="Move Left"
+                      className={`w-[54px] h-[54px] ${shapeClass} border flex items-center justify-center transition-transform pointer-events-none ${
+                        touchMoveVisual === 'left'
+                          ? 'bg-amber-500 text-slate-950 border-amber-200 scale-95'
+                          : 'bg-white/10 text-white border-white/15'
+                      }`}
+                    >
+                      <ControlIconGlyph glyph={cfg.glyph} side="left" className="w-5 h-5" />
+                    </div>
+                    <div
+                      aria-label="Move Right"
+                      className={`w-[54px] h-[54px] ${shapeClass} border flex items-center justify-center transition-transform pointer-events-none ${
+                        touchMoveVisual === 'right'
+                          ? 'bg-amber-500 text-slate-950 border-amber-200 scale-95'
+                          : 'bg-white/10 text-white border-white/15'
+                      }`}
+                    >
+                      <ControlIconGlyph glyph={cfg.glyph} side="right" className="w-5 h-5" />
+                    </div>
+                  </div>
+                );
+              })()}
+
+            {/* 2. Quick Retry Button */}
+            {effectiveControlProfile.icons.retry.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.retry;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'retry');
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label="Retry from checkpoint"
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      touchInputRef.current.retryJustPressed = true;
+                    }}
+                    className={`absolute ${
+                      cfg.showLabel ? 'min-w-[44px] h-11 px-2.5 gap-0.5' : 'w-11 h-11'
+                    } ${shapeClass} border flex flex-col items-center justify-center leading-none shadow-lg active:scale-90 transition-transform pointer-events-auto touch-none ${
+                      cfg.accent === 'default' && activeTheme.isLightBg
+                        ? 'bg-slate-900/85 text-amber-200 border-slate-900/25'
+                        : accentClass
+                    }`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-4 h-4" />
+                    {cfg.showLabel && (
+                      <span className="text-[9px] font-bold uppercase tracking-wider">
+                        {cfg.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
+            {/* 3. Hint Toggle Button */}
+            {hintAvailable &&
+              onToggleHint &&
+              effectiveControlProfile.icons.hint.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.hint;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'hint', {
+                  active: hintActive,
+                });
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label={hintActive ? 'Hide path hint' : 'Show path hint'}
+                    aria-pressed={hintActive}
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      onToggleHint();
+                    }}
+                    className={`absolute ${
+                      cfg.showLabel ? 'h-11 px-3.5 gap-1.5' : 'w-11 h-11'
+                    } ${shapeClass} border flex items-center justify-center text-xs font-semibold shadow-lg active:scale-95 transition-transform pointer-events-auto touch-none ${accentClass}`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-4 h-4" />
+                    {cfg.showLabel && <span>{cfg.label}</span>}
+                  </button>
+                );
+              })()}
+
+            {/* 4. Contextual NPC Talk Button */}
+            {nearbyNpc &&
+              effectiveControlProfile.icons.interact.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.interact;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(
+                  cfg.accent,
+                  'interact',
+                );
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label={`Talk to ${nearbyNpc.name}`}
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      touchInputRef.current.interactJustPressed = true;
+                    }}
+                    className={`absolute h-11 px-4 ${shapeClass} border flex items-center gap-1.5 text-xs font-bold shadow-lg active:scale-95 transition-transform pointer-events-auto touch-none whitespace-nowrap ${accentClass}`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-4 h-4" />
+                    <span>
+                      {cfg.showLabel
+                        ? `${cfg.label} · ${nearbyNpc.name}`
+                        : nearbyNpc.name}
+                    </span>
+                  </button>
+                );
+              })()}
+
+            {/* 5. Temporal Echo Button */}
+            {chapter.abilities.echoClone &&
+              effectiveControlProfile.icons.echo.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.echo;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'echo', {
+                  active: echoStateHud === 'active',
+                });
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label="Project Temporal Echo"
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      touchInputRef.current.echoJustPressed = true;
+                    }}
+                    className={`absolute w-[48px] h-[48px] ${shapeClass} border flex flex-col items-center justify-center leading-none shadow-lg active:scale-90 transition-transform pointer-events-auto touch-none ${accentClass}`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-4 h-4" />
+                    {cfg.showLabel && (
+                      <span className="text-[9px] font-bold mt-0.5 whitespace-nowrap">
+                        {cfg.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
+            {/* 6. Self-Cast Ink Ledge Button */}
+            {chapter.abilities.inkCast &&
+              effectiveControlProfile.icons.inkCast.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.inkCast;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(
+                  cfg.accent,
+                  'inkCast',
+                  { depleted: inkCastChargesHud <= 0 },
+                );
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label="Cast Temporary Ink Ledge"
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      touchInputRef.current.inkCastJustPressed = true;
+                    }}
+                    className={`absolute w-[48px] h-[48px] ${shapeClass} border flex flex-col items-center justify-center leading-none shadow-lg active:scale-90 transition-transform pointer-events-auto touch-none ${accentClass}`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-4 h-4" />
+                    <span className="text-[9px] font-bold mt-0.5 whitespace-nowrap">
+                      {cfg.showLabel ? `${cfg.label} ` : ''}
+                      <span className="font-mono">{inkCastChargesHud}</span>
+                    </span>
+                  </button>
+                );
+              })()}
+
+            {/* 7. Phase Shift Button */}
+            {chapter.abilities.phaseShift &&
+              effectiveControlProfile.icons.phase.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.phase;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'phase', {
+                  altPlane: phasePlaneB,
+                });
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label="Phase shift plane"
+                    style={style}
+                    onPointerDown={() => {
+                      soundEngine.unlock();
+                      touchInputRef.current.phaseJustPressed = true;
+                    }}
+                    className={`absolute w-[52px] h-[52px] ${shapeClass} border flex flex-col items-center justify-center leading-none shadow-lg active:scale-90 transition-transform pointer-events-auto touch-none ${accentClass}`}
+                  >
+                    <ControlIconGlyph
+                      glyph={cfg.glyph}
+                      planeLabel={phasePlaneB ? 'B' : 'A'}
+                      className="w-4 h-4"
+                    />
+                    {cfg.showLabel && (
+                      <span className="text-[8px] uppercase tracking-wider font-bold opacity-90 mt-0.5 whitespace-nowrap">
+                        {cfg.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
+
+            {/* 8. Primary Jump / Double Jump Button */}
+            {effectiveControlProfile.icons.jump.enabled &&
+              (() => {
+                const cfg = effectiveControlProfile.icons.jump;
+                const shapeClass = getControlShapeClass(cfg.shape);
+                const accentClass = getControlAccentClasses(cfg.accent, 'jump');
+                const style = computeAnchoredStyle(cfg, {
+                  topSafePx: 62,
+                  bottomSafeExpr: 'max(0.45rem, env(safe-area-inset-bottom, 0px))',
+                });
+                return (
+                  <button
+                    type="button"
+                    aria-label="Jump or Double Jump"
+                    style={style}
+                    onPointerDown={(e) => {
+                      soundEngine.unlock();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      touchInputRef.current.jumpHeld = true;
+                      touchInputRef.current.jumpJustPressed = true;
+                    }}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      touchInputRef.current.jumpHeld = false;
+                    }}
+                    onPointerCancel={() => {
+                      touchInputRef.current.jumpHeld = false;
+                    }}
+                    className={`absolute w-[66px] h-[66px] ${shapeClass} flex flex-col items-center justify-center leading-none shadow-xl active:scale-95 transition-transform pointer-events-auto touch-none ${accentClass}`}
+                  >
+                    <ControlIconGlyph glyph={cfg.glyph} className="w-5 h-5" />
+                    {cfg.showLabel && (
+                      <span className="text-[9px] font-bold uppercase tracking-wider mt-0.5 whitespace-nowrap">
+                        {cfg.label}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
           </div>
-
-          {/* Right Thumb Cluster: Curved Action Arc (Talk / Phase / Primary Jump + Double Jump) */}
-          <div className="flex flex-col items-end gap-2.5 pointer-events-auto touch-none">
-            {nearbyNpc && (
-              <button
-                type="button"
-                aria-label={`Talk to ${nearbyNpc.name}`}
-                onPointerDown={() => {
-                  soundEngine.unlock();
-                  touchInputRef.current.interactJustPressed = true;
-                }}
-                className="h-11 px-4 rounded-full bg-emerald-500 text-slate-950 border border-emerald-200/70 text-xs font-bold shadow-lg active:scale-95 transition-transform touch-none whitespace-nowrap"
-              >
-                Talk · {nearbyNpc.name}
-              </button>
-            )}
-
-            <div className="relative w-[86px] h-[122px]">
-              {chapter.abilities.phaseShift && (
-                <button
-                  type="button"
-                  aria-label="Phase shift plane"
-                  onPointerDown={() => {
-                    soundEngine.unlock();
-                    touchInputRef.current.phaseJustPressed = true;
-                  }}
-                  className={`absolute top-0 right-2 w-[50px] h-[50px] rounded-full border flex flex-col items-center justify-center leading-none shadow-lg active:scale-90 transition-transform touch-none ${
-                    phasePlaneB
-                      ? 'bg-orange-950/90 text-orange-200 border-orange-400/60'
-                      : 'bg-sky-950/90 text-sky-200 border-sky-400/60'
-                  }`}
-                >
-                  <span className="text-[11px] font-bold">
-                    {phasePlaneB ? 'B' : 'A'}
-                  </span>
-                  <span className="text-[8px] uppercase tracking-wider opacity-85 mt-0.5">
-                    Phase
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                aria-label="Jump or Double Jump"
-                onPointerDown={(e) => {
-                  soundEngine.unlock();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  touchInputRef.current.jumpHeld = true;
-                  touchInputRef.current.jumpJustPressed = true;
-                }}
-                onPointerUp={(e) => {
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                  touchInputRef.current.jumpHeld = false;
-                }}
-                onPointerCancel={() => {
-                  touchInputRef.current.jumpHeld = false;
-                }}
-                className="absolute bottom-0 right-0 w-[66px] h-[66px] rounded-full bg-amber-500 active:bg-amber-400 text-slate-950 border-2 border-amber-200/75 flex flex-col items-center justify-center leading-none shadow-xl active:scale-95 transition-transform touch-none"
-              >
-                <span className="text-base font-extrabold">↑</span>
-                <span className="text-[9px] font-bold uppercase tracking-wider mt-0.5">
-                  Jump
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+        )}
     </div>
   );
 };

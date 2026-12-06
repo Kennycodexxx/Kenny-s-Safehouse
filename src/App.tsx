@@ -2,11 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAmbientTrack, soundEngine } from './audio/soundEngine';
 import { AchievementBadgeIcon } from './components/AchievementBadge';
 import { ChapterOverlay, type AtlasTab } from './components/ChapterOverlay';
+import { ControlsManagerModal } from './components/ControlsManagerModal';
 import { DailyQuestsModal } from './components/DailyQuestsModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopHud } from './components/TopHud';
+import {
+  getActiveControlProfile,
+  loadControlsStore,
+  saveControlsStore,
+  type ControlsStoreState,
+} from './game/controlsConfig';
 import {
   Canvas2DGame,
   type PendingPowerUpTrigger,
@@ -207,6 +214,21 @@ export default function App() {
   >(undefined);
   const [showShop, setShowShop] = useState(false);
   const [showQuests, setShowQuests] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [controlsStore, setControlsStore] = useState<ControlsStoreState>(() =>
+    loadControlsStore(),
+  );
+  const activeControlProfile = useMemo(
+    () => getActiveControlProfile(controlsStore),
+    [controlsStore],
+  );
+  const handleChangeControlsStore = useCallback(
+    (next: ControlsStoreState) => {
+      setControlsStore(next);
+      saveControlsStore(next);
+    },
+    [],
+  );
   const [questToastQueue, setQuestToastQueue] = useState<DailyQuestDef[]>([]);
   const [tamperAlert, setTamperAlert] = useState<boolean>(
     () => initialLoad.initialTamperDetected,
@@ -249,7 +271,12 @@ export default function App() {
   } | null>(null);
   const [showComplete, setShowComplete] = useState(false);
   const [completeVariant, setCompleteVariant] = useState<
-    'creator' | 'monarch' | 'ascension' | 'sovereign_crown'
+    | 'creator'
+    | 'monarch'
+    | 'ascension'
+    | 'sovereign_crown'
+    | 'unwritten_margin'
+    | 'fifth_axis'
   >('creator');
   const [achievementQueue, setAchievementQueue] = useState<AchievementId[]>([]);
   const [recentCompleteAchievements, setRecentCompleteAchievements] = useState<
@@ -1472,8 +1499,88 @@ export default function App() {
       return;
     }
 
+    if (completedIdx === 72) {
+      // Completed Act IV Domain 25 -> unlock Act V Anomaly 1 (index 73)
+      setProgress((prev) => {
+        const nextCheckpoints = { ...prev.chapterCheckpoints };
+        delete nextCheckpoints[completedIdx];
+        const nextState: JourneyProgress = {
+          ...prev,
+          chapterCheckpoints: nextCheckpoints,
+          highestUnlockedChapter: Math.max(prev.highestUnlockedChapter, 73),
+          completedChapterIds: appendUnique(
+            prev.completedChapterIds,
+            completedIdx,
+          ),
+          perfectChapterIds: isPerfect
+            ? appendUnique(prev.perfectChapterIds, completedIdx)
+            : prev.perfectChapterIds ?? [],
+          chapterElapsedSeconds: 0,
+          chapterDeaths: 0,
+          chapterScore: 0,
+        };
+        const withAch = commitEvaluatedAchievements(nextState, {
+          clearedHardChapter: isHard,
+        }).updated;
+        return applyQuestEventToProgress(withAch, clearQuestEvent);
+      });
+      syncWithServer(() =>
+        serverCompleteStage(
+          completedIdx,
+          snap.chapterDeaths,
+          snap.chapterElapsedSeconds,
+          () => progressRef.current,
+        ),
+      );
+      setRecentCompleteAchievements(completionUnlocked);
+      setCompleteVariant('sovereign_crown');
+      setPaused(false);
+      setShowComplete(true);
+      return;
+    }
+
+    if (completedIdx === 84) {
+      // Completed Act V Anomaly 12 (Arch-Draftsman Null) -> unlock Act VI Singularity 1 (index 85)
+      setProgress((prev) => {
+        const nextCheckpoints = { ...prev.chapterCheckpoints };
+        delete nextCheckpoints[completedIdx];
+        const nextState: JourneyProgress = {
+          ...prev,
+          chapterCheckpoints: nextCheckpoints,
+          highestUnlockedChapter: Math.max(prev.highestUnlockedChapter, 85),
+          completedChapterIds: appendUnique(
+            prev.completedChapterIds,
+            completedIdx,
+          ),
+          perfectChapterIds: isPerfect
+            ? appendUnique(prev.perfectChapterIds, completedIdx)
+            : prev.perfectChapterIds ?? [],
+          chapterElapsedSeconds: 0,
+          chapterDeaths: 0,
+          chapterScore: 0,
+        };
+        const withAch = commitEvaluatedAchievements(nextState, {
+          clearedHardChapter: isHard,
+        }).updated;
+        return applyQuestEventToProgress(withAch, clearQuestEvent);
+      });
+      syncWithServer(() =>
+        serverCompleteStage(
+          completedIdx,
+          snap.chapterDeaths,
+          snap.chapterElapsedSeconds,
+          () => progressRef.current,
+        ),
+      );
+      setRecentCompleteAchievements(completionUnlocked);
+      setCompleteVariant('unwritten_margin');
+      setPaused(false);
+      setShowComplete(true);
+      return;
+    }
+
     if (completedIdx === MAX_STAGE_INDEX) {
-      // Completed Act IV Domain 25 -> Sovereign Council Continuum Finale
+      // Completed Act VI Singularity 12 (The Omega Polytope) -> Fifth-Axis Apotheosis
       setProgress((prev) => {
         const nextCheckpoints = { ...prev.chapterCheckpoints };
         delete nextCheckpoints[completedIdx];
@@ -1506,7 +1613,7 @@ export default function App() {
         ),
       );
       setRecentCompleteAchievements(completionUnlocked);
-      setCompleteVariant('sovereign_crown');
+      setCompleteVariant('fifth_axis');
       setPaused(false);
       setShowComplete(true);
       return;
@@ -1838,6 +1945,7 @@ export default function App() {
           lumenBalance={progress.lumenBalance ?? 0}
           dailyQuestsCompleted={dailyQuestsCompleted}
           difficulty={progress.difficulty ?? 'normal'}
+          controlProfile={activeControlProfile}
           onSelectDifficulty={handleSelectDifficulty}
           onStartNew={handleStartNew}
           onContinue={handleContinue}
@@ -1849,6 +1957,7 @@ export default function App() {
             setShowChapters(true);
           }}
           onOpenLeaderboard={() => handleOpenLeaderboard(0)}
+          onOpenControls={() => setShowControls(true)}
         />
       )}
 
@@ -2082,6 +2191,7 @@ export default function App() {
             showLeaderboard ||
             showShop ||
             showQuests ||
+            showControls ||
             showComplete
           }
           difficulty={progress.difficulty ?? 'normal'}
@@ -2095,6 +2205,7 @@ export default function App() {
           hintActive={hintActive}
           powerUpInventory={progress.powerUpInventory}
           pendingPowerUpTrigger={pendingPowerUpTrigger}
+          controlProfile={activeControlProfile}
           onActivateInventoryPowerUp={handleActivateInventoryPowerUp}
           onToggleHint={handleToggleHint}
           onCollectItem={handleCollectItem}
@@ -2127,11 +2238,13 @@ export default function App() {
           muted={muted}
           equippedDotSkin={activeDotSkin}
           equippedBgSkin={activeBgSkin}
+          controlProfile={activeControlProfile}
           onToggleMute={handleToggleMute}
           onOpenChapters={() => {
             setChaptersInitialTab(undefined);
             setShowChapters(true);
           }}
+          onOpenControls={() => setShowControls(true)}
           onJourneyComplete={handleComplete3DChapter}
           onProgressChange={setLevelProgress}
         />
@@ -2142,6 +2255,7 @@ export default function App() {
         !showLeaderboard &&
         !showShop &&
         !showQuests &&
+        !showControls &&
         (screen === 'PLAYING_2D' || screen === 'PLAYING_3D') && (
           <ChapterOverlay
             mode="pause"
@@ -2168,6 +2282,7 @@ export default function App() {
               setChaptersInitialTab(undefined);
               setShowChapters(true);
             }}
+            onOpenControls={() => setShowControls(true)}
             onOpenLeaderboard={() => handleOpenLeaderboard()}
             onReturnTitle={() => {
               setPaused(false);
@@ -2231,13 +2346,17 @@ export default function App() {
           onResume={() => setShowComplete(false)}
           onOpenLeaderboard={() =>
             handleOpenLeaderboard(
-              completeVariant === 'sovereign_crown'
+              completeVariant === 'fifth_axis'
                 ? MAX_STAGE_INDEX
-                : completeVariant === 'ascension'
-                  ? 47
-                  : completeVariant === 'monarch'
-                    ? 27
-                    : SANCTUARY_STAGE_INDEX,
+                : completeVariant === 'unwritten_margin'
+                  ? 84
+                  : completeVariant === 'sovereign_crown'
+                    ? 72
+                    : completeVariant === 'ascension'
+                      ? 47
+                      : completeVariant === 'monarch'
+                        ? 27
+                        : SANCTUARY_STAGE_INDEX,
             )
           }
           onReturnTitle={() => {
@@ -2329,6 +2448,17 @@ export default function App() {
           onClose={() => {
             setPreviewSkins({ dot: null, background: null });
             setShowShop(false);
+            if (screen === 'PLAYING_2D') setPaused(false);
+          }}
+        />
+      )}
+
+      {showControls && (
+        <ControlsManagerModal
+          store={controlsStore}
+          onChangeStore={handleChangeControlsStore}
+          onClose={() => {
+            setShowControls(false);
             if (screen === 'PLAYING_2D') setPaused(false);
           }}
         />

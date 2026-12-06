@@ -2,7 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { soundEngine } from '../audio/soundEngine';
+import { ControlIconGlyph } from '../components/ControlIconGlyph';
 import { LevelTitleCard } from '../components/LevelTitleCard';
+import {
+  createDefaultControlsStore,
+  formatKeyBindingsSummary,
+  getActiveControlProfile,
+  getControlAccentClasses,
+  getControlShapeClass,
+  type ControlProfile,
+} from './controlsConfig';
 import { TOTAL_LUMENS } from './levels';
 import {
   getShopSkinById,
@@ -20,8 +29,10 @@ interface Sanctuary3DProps {
   muted: boolean;
   equippedDotSkin?: string | null;
   equippedBgSkin?: string | null;
+  controlProfile?: ControlProfile;
   onToggleMute: () => void;
   onOpenChapters: () => void;
+  onOpenControls?: () => void;
   onJourneyComplete: () => void;
   onProgressChange?: (state: LevelProgressState) => void;
 }
@@ -129,11 +140,18 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
   muted,
   equippedDotSkin = null,
   equippedBgSkin = null,
+  controlProfile,
   onToggleMute,
   onOpenChapters,
+  onOpenControls,
   onJourneyComplete,
   onProgressChange,
 }) => {
+  const effectiveControlProfile =
+    controlProfile ?? getActiveControlProfile(createDefaultControlsStore());
+  const controlProfileRef = useRef(effectiveControlProfile);
+  controlProfileRef.current = effectiveControlProfile;
+
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [lensMode, setLensMode] = useState<LensMode>('3d');
   const [dockCollapsed, setDockCollapsed] = useState(
@@ -1028,13 +1046,15 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
       gimbalA.rotation.x = Math.sin(elapsed * 1.1) * 0.45;
       gimbalB.rotation.z = -elapsed * 1.3;
 
-      // Movement & Dimensional Controls (3D: Up/Down Forward/Back, Space Jump / Double Jump, Ctrl Phase)
+      // Movement & Dimensional Controls (3D: Forward/Back + Strafe, Jump / Double Jump, Phase)
       if (!dialogueActiveRef.current) {
-        if (
-          keysJustPressed.has('ControlLeft') ||
-          keysJustPressed.has('ControlRight') ||
-          keysJustPressed.has('KeyE')
-        ) {
+        const kb = controlProfileRef.current.keyBindings;
+        const isAnyDown = (codes: string[]) =>
+          codes.some((c) => keysDown.has(c));
+        const isAnyJustPressed = (codes: string[]) =>
+          codes.some((c) => keysJustPressed.has(c));
+
+        if (isAnyJustPressed(kb.phase)) {
           const nextMode: LensMode =
             lensModeRef.current === '2d_slice' ? '3d' : '2d_slice';
           setLensMode(nextMode);
@@ -1042,8 +1062,8 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
         }
 
         let inX =
-          (keysDown.has('KeyD') || keysDown.has('ArrowRight') ? 1 : 0) -
-          (keysDown.has('KeyA') || keysDown.has('ArrowLeft') ? 1 : 0) +
+          (isAnyDown(kb.moveRight) ? 1 : 0) -
+          (isAnyDown(kb.moveLeft) ? 1 : 0) +
           touchMoveRef.current.x;
         let inZ =
           (keysDown.has('KeyS') || keysDown.has('ArrowDown') ? 1 : 0) -
@@ -1075,7 +1095,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
         }
 
         const wantJump =
-          keysJustPressed.has('Space') || touchMoveRef.current.jump;
+          isAnyJustPressed(kb.jump) || touchMoveRef.current.jump;
         touchMoveRef.current.jump = false;
         if (wantJump) {
           if (player.grounded) {
@@ -1463,112 +1483,155 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
       )}
 
       {/* Mobile Dual-Thumb Circular Controls for 3D Causeway */}
-      {dialogueIndex === null && (
-        <div
-          className={`md:hidden fixed inset-x-3 z-20 flex items-end justify-between pointer-events-none select-none transition-all duration-300 ${
-            dockCollapsed
-              ? 'bottom-[calc(2.5rem+env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(7.25rem+env(safe-area-inset-bottom))]'
-          }`}
-        >
-          <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-3xl bg-slate-950/80 border border-white/15 shadow-xl pointer-events-auto touch-none">
-            <div />
-            <button
-              type="button"
-              aria-label="Forward"
-              onPointerDown={() => {
-                touchMoveRef.current.z = -1;
-              }}
-              onPointerUp={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              onPointerCancel={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              onPointerLeave={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
-            >
-              ↑
-            </button>
-            <div />
-            <button
-              type="button"
-              aria-label="Left"
-              onPointerDown={() => {
-                touchMoveRef.current.x = -1;
-              }}
-              onPointerUp={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              onPointerCancel={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              onPointerLeave={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              aria-label="Backward"
-              onPointerDown={() => {
-                touchMoveRef.current.z = 1;
-              }}
-              onPointerUp={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              onPointerCancel={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              onPointerLeave={() => {
-                touchMoveRef.current.z = 0;
-              }}
-              className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              aria-label="Right"
-              onPointerDown={() => {
-                touchMoveRef.current.x = 1;
-              }}
-              onPointerUp={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              onPointerCancel={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              onPointerLeave={() => {
-                touchMoveRef.current.x = 0;
-              }}
-              className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
-            >
-              →
-            </button>
-          </div>
+      {dialogueIndex === null &&
+        effectiveControlProfile.visibilityMode !== 'hidden' && (
+          <div
+            className={`${
+              effectiveControlProfile.visibilityMode === 'always'
+                ? 'fixed'
+                : 'md:hidden fixed'
+            } inset-x-3 z-20 flex items-end justify-between pointer-events-none select-none transition-all duration-300 ${
+              dockCollapsed
+                ? 'bottom-[calc(2.5rem+env(safe-area-inset-bottom))]'
+                : 'bottom-[calc(7.25rem+env(safe-area-inset-bottom))]'
+            }`}
+          >
+            {effectiveControlProfile.icons.move.enabled ? (
+              <div
+                style={{
+                  opacity: effectiveControlProfile.icons.move.opacity,
+                  transform: `scale(${effectiveControlProfile.icons.move.scale})`,
+                  transformOrigin: 'bottom left',
+                }}
+                className={`grid grid-cols-3 gap-1.5 p-1.5 ${getControlShapeClass(
+                  effectiveControlProfile.icons.move.shape,
+                )} bg-slate-950/80 border border-white/15 shadow-xl pointer-events-auto touch-none`}
+              >
+                <div />
+                <button
+                  type="button"
+                  aria-label="Forward"
+                  onPointerDown={() => {
+                    touchMoveRef.current.z = -1;
+                  }}
+                  onPointerUp={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  onPointerCancel={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  onPointerLeave={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
+                >
+                  ↑
+                </button>
+                <div />
+                <button
+                  type="button"
+                  aria-label="Left"
+                  onPointerDown={() => {
+                    touchMoveRef.current.x = -1;
+                  }}
+                  onPointerUp={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  onPointerCancel={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  onPointerLeave={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
+                >
+                  <ControlIconGlyph
+                    glyph={effectiveControlProfile.icons.move.glyph}
+                    side="left"
+                    className="w-4 h-4"
+                  />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Backward"
+                  onPointerDown={() => {
+                    touchMoveRef.current.z = 1;
+                  }}
+                  onPointerUp={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  onPointerCancel={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  onPointerLeave={() => {
+                    touchMoveRef.current.z = 0;
+                  }}
+                  className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  aria-label="Right"
+                  onPointerDown={() => {
+                    touchMoveRef.current.x = 1;
+                  }}
+                  onPointerUp={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  onPointerCancel={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  onPointerLeave={() => {
+                    touchMoveRef.current.x = 0;
+                  }}
+                  className="w-11 h-11 rounded-full bg-white/10 active:bg-amber-500 active:text-slate-950 text-white border border-white/15 text-sm font-bold flex items-center justify-center active:scale-95 transition-transform touch-none"
+                >
+                  <ControlIconGlyph
+                    glyph={effectiveControlProfile.icons.move.glyph}
+                    side="right"
+                    className="w-4 h-4"
+                  />
+                </button>
+              </div>
+            ) : (
+              <div />
+            )}
 
-          <div className="relative w-[72px] h-[72px] pointer-events-auto touch-none">
-            <button
-              type="button"
-              aria-label="Jump or Double Jump"
-              onPointerDown={() => {
-                touchMoveRef.current.jump = true;
-              }}
-              className="absolute bottom-0 right-0 w-[64px] h-[64px] rounded-full bg-amber-500 active:bg-amber-400 text-slate-950 border-2 border-amber-200/75 flex flex-col items-center justify-center leading-none shadow-xl active:scale-95 transition-transform touch-none"
-            >
-              <span className="text-base font-extrabold">↑</span>
-              <span className="text-[9px] font-bold uppercase tracking-wider mt-0.5">
-                Jump
-              </span>
-            </button>
+            {effectiveControlProfile.icons.jump.enabled && (
+              <div className="relative w-[72px] h-[72px] pointer-events-auto touch-none">
+                <button
+                  type="button"
+                  aria-label="Jump or Double Jump"
+                  style={{
+                    opacity: effectiveControlProfile.icons.jump.opacity,
+                    transform: `scale(${effectiveControlProfile.icons.jump.scale})`,
+                    transformOrigin: 'bottom right',
+                  }}
+                  onPointerDown={() => {
+                    touchMoveRef.current.jump = true;
+                  }}
+                  className={`absolute bottom-0 right-0 w-[64px] h-[64px] ${getControlShapeClass(
+                    effectiveControlProfile.icons.jump.shape,
+                  )} ${getControlAccentClasses(
+                    effectiveControlProfile.icons.jump.accent,
+                    'jump',
+                  )} flex flex-col items-center justify-center leading-none shadow-xl active:scale-95 transition-transform touch-none`}
+                >
+                  <ControlIconGlyph
+                    glyph={effectiveControlProfile.icons.jump.glyph}
+                    className="w-5 h-5"
+                  />
+                  {effectiveControlProfile.icons.jump.showLabel && (
+                    <span className="text-[9px] font-bold uppercase tracking-wider mt-0.5">
+                      {effectiveControlProfile.icons.jump.label}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
       {/* Collapsible Bottom Control Dock (Zero Viewport Occlusion, no backdrop-blur) */}
       <div
@@ -1623,10 +1686,22 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
           </div>
 
           <span className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap">
-            Move: ↑ / ↓ / WASD · Jump / 2×: Space · Phase: Ctrl
+            Move: ↑ / ↓ / {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveRight, 1)} · Jump / 2×:{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 1)} · Phase:{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.phase, 1)}
           </span>
 
           <div className="flex items-center gap-2">
+            {onOpenControls && (
+              <button
+                type="button"
+                onClick={onOpenControls}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Controls
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleMute}

@@ -78,7 +78,9 @@ export type PlatformKind =
   | 'ink_pool' // Shallow wadeable ink surface basin
   | 'water_pool' // Shallow wadeable water surface basin
   | 'unstable_ink' // Dissolves slowly while Dot stands on it
-  | 'conveyor'; // Vector Rail pushing Dot smoothly along X
+  | 'conveyor' // Vector Rail pushing Dot smoothly along X
+  | 'hold_gate' // Stays open only while its hold_plate switch is depressed (by Dot or Echo)
+  | 'wireframe_floor'; // Unwritten blueprint tile that solidifies or can be erased by bosses
 
 export type SurfaceKind = 'ink' | 'water';
 
@@ -113,13 +115,131 @@ export interface PlatformDef {
   activeOffsetY?: number;
 }
 
+export type GravityQuad = 0 | 1 | 2 | 3; // 0: Down (0°), 1: Left (90° CW), 2: Up (180°), 3: Right (270° CW)
+
+export interface GravityBasis {
+  quad: GravityQuad;
+  gx: number;
+  gy: number;
+  tx: number;
+  ty: number;
+  angleRad: number;
+  label: string;
+  shortLabel: string;
+}
+
+export function getGravityBasis(quad: GravityQuad): GravityBasis {
+  switch (quad) {
+    case 1:
+      return {
+        quad: 1,
+        gx: -1,
+        gy: 0,
+        tx: 0,
+        ty: 1,
+        angleRad: Math.PI * 0.5,
+        label: 'Left Wall (90°)',
+        shortLabel: '90° ←',
+      };
+    case 2:
+      return {
+        quad: 2,
+        gx: 0,
+        gy: -1,
+        tx: 1,
+        ty: 0,
+        angleRad: Math.PI,
+        label: 'Ceiling (180°)',
+        shortLabel: '180° ↑',
+      };
+    case 3:
+      return {
+        quad: 3,
+        gx: 1,
+        gy: 0,
+        tx: 0,
+        ty: -1,
+        angleRad: -Math.PI * 0.5,
+        label: 'Right Wall (270°)',
+        shortLabel: '270° →',
+      };
+    case 0:
+    default:
+      return {
+        quad: 0,
+        gx: 0,
+        gy: 1,
+        tx: 1,
+        ty: 0,
+        angleRad: 0,
+        label: 'Floor (0°)',
+        shortLabel: '0° ↓',
+      };
+  }
+}
+
 export interface SwitchDef {
   id: string;
   x: number;
   y: number;
   targetPlatformId: string;
-  kind: 'switch' | 'trigger_plate';
+  kind: 'switch' | 'trigger_plate' | 'hold_plate' | 'seal_pylon';
+  mount?: 'floor' | 'ceiling' | 'left_wall' | 'right_wall';
   label?: string;
+}
+
+export interface AnomalyPortalDef {
+  id: string;
+  x: number;
+  y: number;
+  /** Optional paired destination coordinates; omit for pass-through rotation at this Ink-Portal */
+  exitX?: number;
+  exitY?: number;
+  /** Clockwise (+90°) or counter-clockwise (-90°) gravity rotation on entry */
+  rotateDir?: 'cw' | 'ccw';
+  radius?: number;
+  cooldown?: number;
+  color?: string;
+  label?: string;
+}
+
+export interface GravityPrismDef {
+  id: string;
+  x: number;
+  y: number;
+  targetDir?: 'flip' | 'up' | 'down' | 'left' | 'right' | 'cw' | 'ccw';
+}
+
+export interface InkStreamDef {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  bidirectional?: boolean;
+  color?: string;
+}
+
+export interface WhiteoutChaseConfig {
+  enabled: boolean;
+  axis: 'x' | 'y';
+  /** Starting coordinate of the whiteout wall (world px) */
+  startPos: number;
+  /** Advance speed in px/s (positive moves right along X; negative moves upward along Y) */
+  speed: number;
+}
+
+export interface BossEncounterConfig {
+  id: string;
+  name: string;
+  title: string;
+  x: number;
+  y: number;
+  maxHp: number;
+  radius: number;
+  style: 'un_inker' | 'arch_draftsman' | 'chromatic_weaver' | 'omega_polytope';
+  attackInterval?: number;
+  flipsGravityInPhase2?: boolean;
 }
 
 export interface HazardDef {
@@ -191,6 +311,7 @@ export interface CheckpointDef {
   id: string;
   x: number;
   y: number;
+  mount?: 'floor' | 'ceiling' | 'left_wall' | 'right_wall';
 }
 
 export interface NpcDialogueLine {
@@ -236,16 +357,20 @@ export interface ChapterTheme {
 export interface ChapterAbilities {
   doubleJump: boolean;
   phaseShift: boolean;
+  gravityFlip?: boolean;
+  gravityRotate?: boolean;
+  echoClone?: boolean;
+  inkCast?: boolean;
 }
 
 export interface ChapterDef {
   index: number;
-  act: 1 | 2 | 3 | 4;
-  stageKind: 'level' | 'trial' | 'domain';
+  act: 1 | 2 | 3 | 4 | 5 | 6;
+  stageKind: 'level' | 'trial' | 'domain' | 'anomaly' | 'singularity';
   stageNumber: number;
   stageTotal: number;
   difficultyTier: string;
-  visualArchetype: 0 | 1 | 2 | 3 | 5 | 6 | 7 | 8;
+  visualArchetype: 0 | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 | 10;
   roman: string;
   title: string;
   subtitle: string;
@@ -268,6 +393,14 @@ export interface ChapterDef {
   checkpoints: CheckpointDef[];
   npcs: NpcDef[];
   loreBeacons: LoreBeaconDef[];
+  gravityPrisms?: GravityPrismDef[];
+  anomalyPortals?: AnomalyPortalDef[];
+  anomalyGravityRotation?: boolean;
+  initialGravityQuad?: GravityQuad;
+  inkStreams?: InkStreamDef[];
+  whiteoutChase?: WhiteoutChaseConfig;
+  bossEncounter?: BossEncounterConfig;
+  portalLockedBySeals?: boolean;
 }
 
 export const SANCTUARY_STAGE_INDEX = 12;
@@ -275,7 +408,9 @@ export const ACT1_STAGE_COUNT = 12;
 export const ACT2_STAGE_COUNT = 15;
 export const ACT3_STAGE_COUNT = 20;
 export const ACT4_STAGE_COUNT = 25;
-export const MAX_STAGE_INDEX = 72;
+export const ACT5_STAGE_COUNT = 12;
+export const ACT6_STAGE_COUNT = 12;
+export const MAX_STAGE_INDEX = 96;
 
 export interface ActivePowerUpState {
   speedRemaining: number;

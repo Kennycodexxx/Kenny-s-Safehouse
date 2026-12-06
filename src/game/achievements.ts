@@ -18,6 +18,9 @@ export type AchievementId =
   | 'act2_clear'
   | 'sovereign_ascension'
   | 'omni_continuum'
+  | 'unwritten_margin_clear'
+  | 'fifth_axis_sovereign'
+  | 'boss_vanquisher'
   | 'hard_precision';
 
 export type AchievementTier = 'bronze' | 'silver' | 'gold' | 'prismatic';
@@ -135,6 +138,29 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'journey',
   },
   {
+    id: 'unwritten_margin_clear',
+    title: 'Across the Unwritten Margin',
+    description: 'Complete all 12 Act V Anomalies and overcome Arch-Draftsman Null.',
+    tier: 'prismatic',
+    category: 'journey',
+  },
+  {
+    id: 'fifth_axis_sovereign',
+    title: 'Architect of the Fifth Axis',
+    description: 'Complete all 12 Act VI Singularities to master the Fifth Axis Continuum.',
+    tier: 'prismatic',
+    category: 'journey',
+  },
+  {
+    id: 'boss_vanquisher',
+    title: 'Nullbreaker',
+    description: 'Shatter all 4 dimensional boss seals across Acts V and VI.',
+    tier: 'gold',
+    category: 'mastery',
+    targetProgress: 4,
+    progressUnit: 'Bosses',
+  },
+  {
     id: 'hard_precision',
     title: 'Iron Ink Discipline',
     description: 'Complete any 2D level or trial on Hard difficulty.',
@@ -187,7 +213,13 @@ export function evaluateUnlockedAchievements(
   check('sanctuary_awakened', completedIds.has(SANCTUARY_STAGE_INDEX));
   check('act2_clear', completedIds.has(27));
   check('sovereign_ascension', completedIds.has(47));
-  check('omni_continuum', completedIds.has(MAX_STAGE_INDEX));
+  check('omni_continuum', completedIds.has(72));
+  check('unwritten_margin_clear', completedIds.has(84));
+  check('fifth_axis_sovereign', completedIds.has(MAX_STAGE_INDEX));
+  check(
+    'boss_vanquisher',
+    [78, 84, 90, 96].every((id) => completedIds.has(id)),
+  );
   check('hard_precision', Boolean(ctx.clearedHardChapter));
 
   return newlyUnlocked;
@@ -213,6 +245,11 @@ export function getAchievementProgressValue(
       break;
     case 'ink_disperser':
       current = progress.inkBlobsDefeated ?? 0;
+      break;
+    case 'boss_vanquisher':
+      current = [78, 84, 90, 96].filter((id) =>
+        (progress.completedChapterIds ?? []).includes(id),
+      ).length;
       break;
     default:
       current = isUnlocked ? def.targetProgress : 0;

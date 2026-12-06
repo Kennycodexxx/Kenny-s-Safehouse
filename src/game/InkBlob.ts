@@ -383,6 +383,27 @@ export class InkBlob {
     return dotVy > 25 && (prevDotY <= this.centerY + 4 || dotY < this.centerY - 1);
   }
 
+  canBeStompedAlong(
+    prevDotX: number,
+    prevDotY: number,
+    dotX: number,
+    dotY: number,
+    dotVx: number,
+    dotVy: number,
+    gx: number,
+    gy: number,
+  ): boolean {
+    if (!this.alive) return false;
+    if (gx === 0 && gy === 1) {
+      return this.canBeStompedBy(prevDotY, dotY, dotVy);
+    }
+    const vAlong = dotVx * gx + dotVy * gy;
+    if (vAlong <= 25) return false;
+    const prevProj = (prevDotX - this.x) * gx + (prevDotY - this.centerY) * gy;
+    const currProj = (dotX - this.x) * gx + (dotY - this.centerY) * gy;
+    return prevProj <= 4 || currProj < -1;
+  }
+
   render(
     ctx: CanvasRenderingContext2D,
     simTime: number,

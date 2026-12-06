@@ -1,5 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  formatKeyBindingsSummary,
+  type ControlProfile,
+} from '../game/controlsConfig';
+import {
   DIFFICULTY_CONFIGS,
   type GameDifficulty,
 } from '../game/types';
@@ -10,6 +14,7 @@ interface TitleScreenProps {
   lumenBalance: number;
   dailyQuestsCompleted: number;
   difficulty: GameDifficulty;
+  controlProfile?: ControlProfile;
   onSelectDifficulty: (difficulty: GameDifficulty) => void;
   onStartNew: () => void;
   onContinue: () => void;
@@ -18,6 +23,7 @@ interface TitleScreenProps {
   onOpenShop: () => void;
   onOpenChapters: () => void;
   onOpenLeaderboard: () => void;
+  onOpenControls: () => void;
 }
 
 const DIFFICULTY_OPTIONS: GameDifficulty[] = ['easy', 'normal', 'hard'];
@@ -51,6 +57,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   lumenBalance,
   dailyQuestsCompleted,
   difficulty,
+  controlProfile,
   onSelectDifficulty,
   onStartNew,
   onContinue,
@@ -59,6 +66,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenShop,
   onOpenChapters,
   onOpenLeaderboard,
+  onOpenControls,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -300,17 +308,47 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             >
               Leaderboard
             </button>
+
+            <button
+              type="button"
+              onClick={onOpenControls}
+              className="px-4 sm:px-5 min-h-[44px] py-2.5 rounded-xl border border-sky-400/35 text-sky-200 hover:bg-sky-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Controls
+            </button>
           </div>
 
           <div className="mt-6 sm:mt-8 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 text-xs text-slate-400">
-            <span className="md:hidden">Touch: Slide ← / → · Tap ↑ Jump · Phase</span>
-            <span className="hidden md:inline">Move: ← / →</span>
+            <span className="md:hidden">
+              Touch: {controlProfile?.movementStyle === 'split' ? 'Tap ← / →' : 'Slide ← / →'} · Tap ↑ Jump · Phase
+            </span>
+            <span className="hidden md:inline">
+              Move:{' '}
+              {controlProfile
+                ? `${formatKeyBindingsSummary(controlProfile.keyBindings.moveLeft, 1)} / ${formatKeyBindingsSummary(controlProfile.keyBindings.moveRight, 1)}`
+                : '← / →'}
+            </span>
             <span className="hidden md:inline" aria-hidden="true">·</span>
-            <span className="hidden md:inline">Jump / 2× Jump: ↑ / Space</span>
+            <span className="hidden md:inline">
+              Jump / 2× Jump:{' '}
+              {controlProfile
+                ? formatKeyBindingsSummary(controlProfile.keyBindings.jump, 2)
+                : '↑ / Space'}
+            </span>
             <span className="hidden md:inline" aria-hidden="true">·</span>
-            <span className="hidden md:inline">Phase: Ctrl / E</span>
+            <span className="hidden md:inline">
+              Phase:{' '}
+              {controlProfile
+                ? formatKeyBindingsSummary(controlProfile.keyBindings.phase, 2)
+                : 'Ctrl / E'}
+            </span>
             <span className="hidden md:inline" aria-hidden="true">·</span>
-            <span className="hidden md:inline">Talk: F</span>
+            <span className="hidden md:inline">
+              Talk:{' '}
+              {controlProfile
+                ? formatKeyBindingsSummary(controlProfile.keyBindings.interact, 1)
+                : 'F'}
+            </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-amber-300/90">
               Wallet: {lumenBalance.toLocaleString()} Lumens

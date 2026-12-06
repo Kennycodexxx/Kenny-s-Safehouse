@@ -11,6 +11,8 @@ import {
   ACT2_CHAPTERS,
   ACT3_CHAPTERS,
   ACT4_CHAPTERS,
+  ACT5_CHAPTERS,
+  ACT6_CHAPTERS,
   CHAPTERS,
   formatStageShortLabel,
   TOTAL_LUMENS,
@@ -27,7 +29,13 @@ import { AchievementBadgeIcon } from './AchievementBadge';
 
 interface ChapterOverlayProps {
   mode: 'chapters' | 'pause' | 'complete';
-  completeVariant?: 'creator' | 'monarch' | 'ascension' | 'sovereign_crown';
+  completeVariant?:
+    | 'creator'
+    | 'monarch'
+    | 'ascension'
+    | 'sovereign_crown'
+    | 'unwritten_margin'
+    | 'fifth_axis';
   initialTab?: AtlasTab;
   highestUnlocked: number;
   currentChapterIndex: number;
@@ -50,13 +58,22 @@ interface ChapterOverlayProps {
   onOpenQuests?: () => void;
   onOpenShop?: () => void;
   onOpenChapters?: () => void;
+  onOpenControls?: () => void;
   onOpenLeaderboard: () => void;
   onReturnTitle: () => void;
   onRestartJourney: () => void;
   onClose: () => void;
 }
 
-export type AtlasTab = 'act1' | 'sanctuary' | 'act2' | 'act3' | 'act4' | 'badges';
+export type AtlasTab =
+  | 'act1'
+  | 'sanctuary'
+  | 'act2'
+  | 'act3'
+  | 'act4'
+  | 'act5'
+  | 'act6'
+  | 'badges';
 
 const TIER_LABEL: Record<AchievementTier, string> = {
   bronze: 'Bronze',
@@ -74,6 +91,8 @@ const TIER_CARD_ACCENT: Record<AchievementTier, string> = {
 
 function getTabForStage(stageIndex: number): AtlasTab {
   if (stageIndex === SANCTUARY_STAGE_INDEX) return 'sanctuary';
+  if (stageIndex >= 85) return 'act6';
+  if (stageIndex >= 73) return 'act5';
   if (stageIndex >= 48) return 'act4';
   if (stageIndex >= 28) return 'act3';
   if (stageIndex >= 13) return 'act2';
@@ -116,6 +135,8 @@ const EXPLOSION_PALETTES: Record<CompleteVariant, string[]> = {
   monarch: ['#E879F9', '#A855F7', '#FBBF24', '#38BDF8', '#F5D0FE'],
   ascension: ['#22D3EE', '#E879F9', '#FBBF24', '#F472B6', '#E0F2FE'],
   sovereign_crown: ['#34D399', '#FBBF24', '#22D3EE', '#E879F9', '#FFFFFF'],
+  unwritten_margin: ['#FB7185', '#F8FAFC', '#F43F5E', '#38BDF8', '#FBBF24'],
+  fifth_axis: ['#FDE047', '#C084FC', '#22D3EE', '#FFFFFF', '#FB7185'],
 };
 
 const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
@@ -162,7 +183,11 @@ const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
       'spark',
       'star',
     ];
-    const isGrand = variant === 'ascension' || variant === 'sovereign_crown';
+    const isGrand =
+      variant === 'ascension' ||
+      variant === 'sovereign_crown' ||
+      variant === 'unwritten_margin' ||
+      variant === 'fifth_axis';
 
     const spawnBurst = (
       cx: number,
@@ -238,7 +263,11 @@ const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
         );
       }, 480),
     );
-    if (variant === 'sovereign_crown') {
+    if (
+      variant === 'sovereign_crown' ||
+      variant === 'unwritten_margin' ||
+      variant === 'fifth_axis'
+    ) {
       timers.push(
         window.setTimeout(() => {
           spawnBurst(width * 0.34, height * 0.28, 30, 120, 360, 140, false);
@@ -421,6 +450,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
   onOpenQuests,
   onOpenShop,
   onOpenChapters,
+  onOpenControls,
   onOpenLeaderboard,
   onReturnTitle,
   onRestartJourney,
@@ -545,7 +575,11 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   ? 'Trial'
                   : currentChapterDef?.stageKind === 'domain'
                     ? 'Domain'
-                    : 'Level'}{' '}
+                    : currentChapterDef?.stageKind === 'anomaly'
+                      ? 'Anomaly'
+                      : currentChapterDef?.stageKind === 'singularity'
+                        ? 'Singularity'
+                        : 'Level'}{' '}
                 from Start
               </button>
             )}
@@ -587,6 +621,16 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               </button>
             </div>
 
+            {onOpenControls && (
+              <button
+                type="button"
+                onClick={onOpenControls}
+                className="w-full py-2.5 rounded-xl border border-sky-400/35 text-sky-200 hover:bg-sky-500/15 font-medium text-sm transition-colors cursor-pointer"
+              >
+                Edit Control Icons & Keys
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onReturnTitle}
@@ -604,6 +648,8 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
     const isMonarch = completeVariant === 'monarch';
     const isAscension = completeVariant === 'ascension';
     const isSovereignCrown = completeVariant === 'sovereign_crown';
+    const isUnwrittenMargin = completeVariant === 'unwritten_margin';
+    const isFifthAxis = completeVariant === 'fifth_axis';
     const recentSet = new Set(recentAchievementIds);
     const featuredBadges =
       recentAchievementIds.length > 0
@@ -615,40 +661,59 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
         <ChapterCompleteExplosion variant={completeVariant} />
         <div className="relative z-10 w-full max-w-3xl rounded-2xl bg-[#0D1321] border border-amber-400/30 p-4 sm:p-7 text-center shadow-2xl my-auto">
           <p className="text-xs uppercase tracking-[0.22em] text-amber-300">
-            {isSovereignCrown
-              ? 'Act IV Complete · Weaver of the Continuum'
-              : isAscension
-                ? 'Act III Complete · Crowned Ascended Sovereign'
-                : isMonarch
-                  ? 'Act II Complete · Encounter with the 4D Monarch'
-                  : 'Act I Complete · New Mission Unlocked'}
+            {isFifthAxis
+              ? 'Act VI Complete · Architect of the Fifth Axis'
+              : isUnwrittenMargin
+                ? 'Act V Complete · Across the Unwritten Margin'
+                : isSovereignCrown
+                  ? 'Act IV Complete · Weaver of the Continuum'
+                  : isAscension
+                    ? 'Act III Complete · Crowned Ascended Sovereign'
+                    : isMonarch
+                      ? 'Act II Complete · Encounter with the 4D Monarch'
+                      : 'Act I Complete · New Mission Unlocked'}
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white mt-2">
-            {isSovereignCrown
-              ? 'Crown of All 73 Dimensional Stages'
-              : isAscension
-                ? 'Act IV Unlocked · Crown of the Four Axes'
-                : isMonarch
-                  ? 'Beyond the 3rd Dimension Awaits'
-                  : 'The Twist: A Dimension Higher Than 3D'}
+            {isFifthAxis
+              ? 'Apotheosis Across All 97 Dimensional Stages'
+              : isUnwrittenMargin
+                ? 'Act VI Unlocked · Beyond Revision Into the Fifth Axis'
+                : isSovereignCrown
+                  ? 'Act V Unlocked · The Unwritten Margin Tears Open'
+                  : isAscension
+                    ? 'Act IV Unlocked · Crown of the Four Axes'
+                    : isMonarch
+                      ? 'Beyond the 3rd Dimension Awaits'
+                      : 'The Twist: A Dimension Higher Than 3D'}
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed mt-3 max-w-2xl mx-auto">
-            {isSovereignCrown
-              ? 'Across 12 Flat Town levels, the 3D Sanctuary, 15 Act II levels, 20 Act III trials, and 25 Sovereign Domains—Dot conquered Vector Rails, Void Sentinels, Pulse Barriers, and Rift Stalkers to stand beside the 4D Monarch and The Creator as eternal Sovereign of the Continuum.'
-              : isAscension
-                ? 'Crowned with twin orbiting 4D Hyper-Rings by the 4D Monarch, Dot now ascends as Sovereign of the Fourth Axis. Twenty-five brand-new Sovereign Domains—complete with Vector Rails, Void Sentinels, Pulse Barriers, and Rift Stalkers—await ahead.'
-                : isMonarch
-                  ? 'Crossing 15 escalating levels led Dot face-to-face with the 4D Monarch. Now twenty sovereign higher-dimensional Trials await beyond the Hyper-Aperture.'
-                  : 'Meeting The Creator after 12 levels revealed a startling truth: a Fourth Dimension looms above the Sanctuary that neither Dot nor even The Creator can comprehend. Dot now embarks on 15 escalating levels.'}
+            {isFifthAxis
+              ? 'From Flat Town’s first square through the 3D Sanctuary, the 4D Sovereign Domains, Null’s Unwritten Margin, and twelve Fifth-Axis Singularities—Dot harmonized all five dimensions beside The Creator and the 4D Monarch.'
+              : isUnwrittenMargin
+                ? 'Navigating 90° Anomaly Ink-Portals across floors, walls, and ceilings with Temporal Echoes and Ink Ledges, Dot defeated Arch-Draftsman Null. Twelve harmonic Singularities of Act VI · The Fifth Axis now open beyond the white-out rift.'
+                : isSovereignCrown
+                  ? 'After harmonizing all 25 Sovereign Domains, Null Erasure tears white-out rifts across the page. Twelve 90° Anomaly stages of Act V · The Unwritten Margin—where every Ink-Portal rotates gravity 90° across horizontal and vertical planes—now await ahead.'
+                  : isAscension
+                    ? 'Crowned with twin orbiting 4D Hyper-Rings by the 4D Monarch, Dot now ascends as Sovereign of the Fourth Axis. Twenty-five brand-new Sovereign Domains—complete with Vector Rails, Void Sentinels, Pulse Barriers, and Rift Stalkers—await ahead.'
+                    : isMonarch
+                      ? 'Crossing 15 escalating levels led Dot face-to-face with the 4D Monarch. Now twenty sovereign higher-dimensional Trials await beyond the Hyper-Aperture.'
+                      : 'Meeting The Creator after 12 levels revealed a startling truth: a Fourth Dimension looms above the Sanctuary that neither Dot nor even The Creator can comprehend. Dot now embarks on 15 escalating levels.'}
           </p>
 
-          {/* 4-Act Saga Roadmap (12 Levels -> 15 Levels -> 20 Trials -> 25 Domains) */}
-          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-left">
+          {/* 6-Act Saga Roadmap */}
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-left">
             {SAGA_ACTS.map((act, idx) => {
               const highlighted =
-                (!isMonarch && !isAscension && !isSovereignCrown && idx === 1) ||
+                (!isMonarch &&
+                  !isAscension &&
+                  !isSovereignCrown &&
+                  !isUnwrittenMargin &&
+                  !isFifthAxis &&
+                  idx === 1) ||
                 (isMonarch && idx === 2) ||
-                ((isAscension || isSovereignCrown) && idx === 3);
+                (isAscension && idx === 3) ||
+                (isSovereignCrown && idx === 4) ||
+                ((isUnwrittenMargin || isFifthAxis) && idx === 5);
               return (
                 <div
                   key={act.id}
@@ -737,15 +802,19 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
           )}
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {!isMonarch && !isAscension && !isSovereignCrown && (
-              <button
-                type="button"
-                onClick={() => onSelectChapter(13)}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Begin Act II · Level 1 of 15
-              </button>
-            )}
+            {!isMonarch &&
+              !isAscension &&
+              !isSovereignCrown &&
+              !isUnwrittenMargin &&
+              !isFifthAxis && (
+                <button
+                  type="button"
+                  onClick={() => onSelectChapter(13)}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Begin Act II · Level 1 of 15
+                </button>
+              )}
             {isMonarch && (
               <button
                 type="button"
@@ -779,6 +848,35 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               <>
                 <button
                   type="button"
+                  onClick={() => onSelectChapter(73)}
+                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Begin Act V · Anomaly 1 of 12
+                </button>
+                {onWatchMonarchFinale && (
+                  <button
+                    type="button"
+                    onClick={onWatchMonarchFinale}
+                    className="px-5 py-2.5 rounded-xl border border-fuchsia-400/45 text-fuchsia-200 hover:bg-fuchsia-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Rewatch 4D Finale
+                  </button>
+                )}
+              </>
+            )}
+            {isUnwrittenMargin && (
+              <button
+                type="button"
+                onClick={() => onSelectChapter(85)}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Begin Act VI · Singularity 1 of 12
+              </button>
+            )}
+            {isFifthAxis && (
+              <>
+                <button
+                  type="button"
                   onClick={() => onSelectChapter(SANCTUARY_STAGE_INDEX)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -800,7 +898,11 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={onResume}
               className="px-5 py-2.5 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isAscension || isMonarch || isSovereignCrown
+              {isAscension ||
+              isMonarch ||
+              isSovereignCrown ||
+              isUnwrittenMargin ||
+              isFifthAxis
                 ? 'Continue Exploring'
                 : 'Stay in 3D Sanctuary'}
             </button>
@@ -838,9 +940,15 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             ? 'Level'
             : ch.stageKind === 'trial'
               ? 'Trial'
-              : 'Domain';
+              : ch.stageKind === 'domain'
+                ? 'Domain'
+                : ch.stageKind === 'anomaly'
+                  ? 'Anomaly'
+                  : 'Singularity';
         const isAct3 = ch.act === 3;
         const isAct4 = ch.act === 4;
+        const isAct5 = ch.act === 5;
+        const isAct6 = ch.act === 6;
         return (
           <button
             key={ch.index}
@@ -850,13 +958,17 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
               unlocked
                 ? active
-                  ? isAct4
-                    ? 'bg-emerald-500/15 border-emerald-400/50 text-white cursor-pointer'
-                    : isAct3
-                      ? 'bg-cyan-500/15 border-cyan-400/50 text-white cursor-pointer'
-                      : ch.act === 2
-                        ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-white cursor-pointer'
-                        : 'bg-amber-500/15 border-amber-400/50 text-white cursor-pointer'
+                  ? isAct6
+                    ? 'bg-violet-500/20 border-violet-300/60 text-white cursor-pointer'
+                    : isAct5
+                      ? 'bg-rose-500/15 border-rose-400/55 text-white cursor-pointer'
+                      : isAct4
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-white cursor-pointer'
+                        : isAct3
+                          ? 'bg-cyan-500/15 border-cyan-400/50 text-white cursor-pointer'
+                          : ch.act === 2
+                            ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-white cursor-pointer'
+                            : 'bg-amber-500/15 border-amber-400/50 text-white cursor-pointer'
                   : 'bg-white/5 border-white/10 text-slate-100 hover:bg-white/10 cursor-pointer'
                 : 'bg-white/[0.02] border-white/5 text-slate-500 cursor-not-allowed'
             }`}
@@ -1004,7 +1116,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
-              Journey Atlas · 12 Levels → 3D → 15 Levels → 20 Trials → 25 Domains
+              Journey Atlas · 12 → 3D → 15 → 20 → 25 → 12 Anomalies → 12 Singularities
             </p>
             <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
               {activeTab === 'badges' ? 'Milestone Badges' : 'Select Stage'}
@@ -1089,6 +1201,8 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               { id: 'act2', label: 'Act II · 15' },
               { id: 'act3', label: 'Act III · 20' },
               { id: 'act4', label: 'Act IV · 25' },
+              { id: 'act5', label: 'Act V · 12' },
+              { id: 'act6', label: 'Act VI · 12' },
               {
                 id: 'badges',
                 label: `Badges (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`,
@@ -1164,6 +1278,10 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
 
           {activeTab === 'act4' && renderStageList(ACT4_CHAPTERS)}
 
+          {activeTab === 'act5' && renderStageList(ACT5_CHAPTERS)}
+
+          {activeTab === 'act6' && renderStageList(ACT6_CHAPTERS)}
+
           {activeTab === 'badges' && renderBadgesPanel()}
         </div>
 
@@ -1174,11 +1292,11 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={onUnlockAll}
               className="text-xs text-amber-300/90 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
             >
-              Unlock All Stages (Preview Act I–IV & 3D)
+              Unlock All Stages (Preview Act I–VI & 3D)
             </button>
           ) : (
             <span className="text-xs text-slate-400">
-              All 73 Stages Unlocked · 12 Levels · 3D · 15 Levels · 20 Trials · 25 Domains
+              All 97 Stages Unlocked · Acts I–VI & 3D Sanctuary
             </span>
           )}
 

@@ -5,6 +5,8 @@ import {
   ACT2_CHAPTERS,
   ACT3_CHAPTERS,
   ACT4_CHAPTERS,
+  ACT5_CHAPTERS,
+  ACT6_CHAPTERS,
   CHAPTERS,
   formatStageShortLabel,
 } from '../game/levels';
@@ -27,10 +29,12 @@ interface LeaderboardModalProps {
   onClose: () => void;
 }
 
-type ActFilter = 'act1' | 'sanctuary' | 'act2' | 'act3' | 'act4';
+type ActFilter = 'act1' | 'sanctuary' | 'act2' | 'act3' | 'act4' | 'act5' | 'act6';
 
 function getActForIndex(idx: number): ActFilter {
   if (idx === SANCTUARY_STAGE_INDEX) return 'sanctuary';
+  if (idx >= 85) return 'act6';
+  if (idx >= 73) return 'act5';
   if (idx >= 48) return 'act4';
   if (idx >= 28) return 'act3';
   if (idx >= 13) return 'act2';
@@ -60,6 +64,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     if (actFilter === 'act2') return ACT2_CHAPTERS;
     if (actFilter === 'act3') return ACT3_CHAPTERS;
     if (actFilter === 'act4') return ACT4_CHAPTERS;
+    if (actFilter === 'act5') return ACT5_CHAPTERS;
+    if (actFilter === 'act6') return ACT6_CHAPTERS;
     return [];
   }, [actFilter]);
 
@@ -85,7 +91,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               ? 'Level'
               : activeChapter.stageKind === 'trial'
                 ? 'Trial'
-                : 'Domain'
+                : activeChapter.stageKind === 'domain'
+                  ? 'Domain'
+                  : activeChapter.stageKind === 'anomaly'
+                    ? 'Anomaly'
+                    : 'Singularity'
           } ${activeChapter.stageNumber}`
         : 'Stage';
 
@@ -114,8 +124,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       setSelectedIdx(13);
     } else if (nextAct === 'act3') {
       setSelectedIdx(28);
-    } else {
+    } else if (nextAct === 'act4') {
       setSelectedIdx(48);
+    } else if (nextAct === 'act5') {
+      setSelectedIdx(73);
+    } else {
+      setSelectedIdx(85);
     }
   };
 
@@ -153,6 +167,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               { id: 'act2', label: 'Act II · 15 Levels' },
               { id: 'act3', label: 'Act III · 20 Trials' },
               { id: 'act4', label: 'Act IV · 25 Domains' },
+              { id: 'act5', label: 'Act V · 12 Anomalies' },
+              { id: 'act6', label: 'Act VI · 12 Singularities' },
             ] as const
           ).map((tab) => {
             const active = actFilter === tab.id;
@@ -186,7 +202,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   ? 'Lv'
                   : ch.stageKind === 'trial'
                     ? 'T'
-                    : 'D';
+                    : ch.stageKind === 'domain'
+                      ? 'D'
+                      : ch.stageKind === 'anomaly'
+                        ? 'A'
+                        : 'S';
               return (
                 <button
                   key={ch.index}

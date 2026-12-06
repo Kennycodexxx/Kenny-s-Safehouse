@@ -43,7 +43,8 @@ export type ReplayEvent =
       fromY: number;
       toX: number;
       toY: number;
-    };
+    }
+  | { t: number; type: 'gravity'; quad: 0 | 1 | 2 | 3 };
 
 export interface ChapterReplayDraft {
   version: 1;

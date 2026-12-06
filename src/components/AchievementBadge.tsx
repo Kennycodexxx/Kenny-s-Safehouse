@@ -112,6 +112,31 @@ function renderGlyph(id: AchievementId): React.ReactNode {
           <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
         </>
       );
+    case 'unwritten_margin_clear':
+      return (
+        <>
+          <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" strokeWidth="1.6" />
+          <path d="M8 16L16 8" strokeWidth="1.75" strokeLinecap="round" />
+          <circle cx="8.5" cy="8.5" r="1.8" fill="currentColor" stroke="none" />
+          <circle cx="15.5" cy="15.5" r="1.8" fill="currentColor" stroke="none" />
+        </>
+      );
+    case 'fifth_axis_sovereign':
+      return (
+        <>
+          <polygon points="12,3 20.2,9 17.1,19 6.9,19 3.8,9" strokeWidth="1.65" strokeLinejoin="round" />
+          <polygon points="12,7 16.5,10.3 14.8,15.8 9.2,15.8 7.5,10.3" strokeWidth="1.35" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+        </>
+      );
+    case 'boss_vanquisher':
+      return (
+        <>
+          <polygon points="12,3.5 19.5,12 12,20.5 4.5,12" strokeWidth="1.65" strokeLinejoin="round" />
+          <line x1="7" y1="7" x2="17" y2="17" strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="17" y1="7" x2="7" y2="17" strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      );
     case 'hard_precision':
       return (
         <>

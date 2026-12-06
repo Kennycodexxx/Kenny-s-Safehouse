@@ -60,7 +60,7 @@ function rgbToCss(rgb: [number, number, number]): string {
 }
 
 export function computeActHueShiftAngle(
-  act: 1 | 2 | 3 | 4,
+  act: 1 | 2 | 3 | 4 | 5 | 6,
   actProgress: number,
   isLightBg: boolean,
 ): number {
@@ -75,12 +75,19 @@ export function computeActHueShiftAngle(
   if (act === 3) {
     return -0.14 + p * 1.05;
   }
-  return -0.1 + p * 1.18;
+  if (act === 4) {
+    return -0.1 + p * 1.18;
+  }
+  if (act === 5) {
+    const raw = -0.08 + p * 0.68;
+    return isLightBg ? raw * 0.42 : raw;
+  }
+  return -0.12 + p * 1.35;
 }
 
 export function computeActShiftedGradient(
   theme: ChapterTheme,
-  act: 1 | 2 | 3 | 4,
+  act: 1 | 2 | 3 | 4 | 5 | 6,
   actProgress: number,
 ): { topColor: string; bottomColor: string; horizonTint: string } {
   const p = clamp01(actProgress);
@@ -92,7 +99,11 @@ export function computeActShiftedGradient(
         ? [0.88, 0.52, 0.96]
         : act === 3
           ? [0.98, 0.76, 0.32]
-          : [0.45, 0.95, 0.98];
+          : act === 4
+            ? [0.45, 0.95, 0.98]
+            : act === 5
+              ? [0.96, 0.25, 0.37]
+              : [0.68, 0.48, 0.98];
 
   const topBase = rotateHueRgb(hexToRgb(theme.bgTop), angle * 0.85);
   const bottomBase = rotateHueRgb(hexToRgb(theme.bgBottom), angle);
@@ -219,7 +230,11 @@ void main() {
     ? (-0.16 + actProg * 0.72)
     : (uActNumber < 2.5
       ? (-0.12 + actProg * 0.88)
-      : (uActNumber < 3.5 ? (-0.14 + actProg * 1.05) : (-0.10 + actProg * 1.18)));
+      : (uActNumber < 3.5
+        ? (-0.14 + actProg * 1.05)
+        : (uActNumber < 4.5
+          ? (-0.10 + actProg * 1.18)
+          : (uActNumber < 5.5 ? (-0.08 + actProg * 0.68) : (-0.12 + actProg * 1.35)))));
   float hueAngle = uIsLight > 0.5 ? rawHueAngle * 0.36 : rawHueAngle;
 
   vec3 shiftedTop = rotateHue(uBgTop, hueAngle * 0.85);
@@ -233,7 +248,11 @@ void main() {
     ? vec3(0.96, 0.72, 0.24)
     : (uActNumber < 2.5
       ? vec3(0.88, 0.52, 0.96)
-      : (uActNumber < 3.5 ? vec3(0.98, 0.76, 0.32) : vec3(0.45, 0.95, 0.98)));
+      : (uActNumber < 3.5
+        ? vec3(0.98, 0.76, 0.32)
+        : (uActNumber < 4.5
+          ? vec3(0.45, 0.95, 0.98)
+          : (uActNumber < 5.5 ? vec3(0.96, 0.25, 0.37) : vec3(0.68, 0.48, 0.98)))));
 
   // Base vertical atmospheric water gradient blended gently toward the next dimension
   vec3 waterBase = mix(shiftedTop, shiftedBottom, smoothstep(0.0, 1.0, screenUv.y));
@@ -287,7 +306,7 @@ export interface InkShaderBackgroundController {
     phaseMix: number,
     speedBoost: number,
     actProgress?: number,
-    actNumber?: 1 | 2 | 3 | 4,
+    actNumber?: 1 | 2 | 3 | 4 | 5 | 6,
   ) => boolean;
   updateTheme: (nextTheme: ChapterTheme) => void;
   dispose: () => void;
@@ -463,7 +482,7 @@ export function createInkShaderBackground(
     phaseMix: number,
     speedBoost: number,
     actProgress = 0,
-    actNumber: 1 | 2 | 3 | 4 = 1,
+    actNumber: 1 | 2 | 3 | 4 | 5 | 6 = 1,
   ): boolean => {
     if (disposed || contextLost || gl.isContextLost()) {
       return false;

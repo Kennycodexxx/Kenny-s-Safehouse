@@ -86,7 +86,7 @@ export interface SagaActInfo {
   actNumber: string;
   title: string;
   levelCount: number;
-  unitLabel: 'Levels' | 'Trials' | 'Domains';
+  unitLabel: 'Levels' | 'Trials' | 'Domains' | 'Anomalies' | 'Singularities';
   summary: string;
   milestone: string;
 }
@@ -131,6 +131,26 @@ export const SAGA_ACTS: SagaActInfo[] = [
     summary:
       'Crowned Sovereign of Four Axes by the 4D Monarch, Dot traverses 25 celestial domains to mend Void Fractures alongside Aurelia and The Creator.',
     milestone: '25 Ascended Sovereign Domains · Prime Continuum',
+  },
+  {
+    id: 'act_5',
+    actNumber: 'Act V',
+    title: 'The Unwritten Margin',
+    levelCount: 12,
+    unitLabel: 'Anomalies',
+    summary:
+      'Null Erasure tears white-out rifts across the page. Entering Anomaly Ink-Portals rotates gravity 90° across walls and ceilings as Dot masters Temporal Echoes and Ink Ledges.',
+    milestone: '12 90° Anomaly Stages & Playable Boss Battles',
+  },
+  {
+    id: 'act_6',
+    actNumber: 'Act VI',
+    title: 'The Fifth Axis',
+    levelCount: 12,
+    unitLabel: 'Singularities',
+    summary:
+      'Transforming Erasure into pure Revision, Dot weaves all five axes across vertical spires, chromatic Ink-Streams, and Chrono gauntlets to face the Omega Continuum.',
+    milestone: '12 Harmonic Singularities · Fifth-Axis Apotheosis',
   },
 ];
 

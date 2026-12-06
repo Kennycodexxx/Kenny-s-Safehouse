@@ -52,7 +52,13 @@ export type SoundCueId =
   | 'shop_equip'
   | 'quest_complete'
   | 'sanctuary_drone'
-  | 'ambient_bed';
+  | 'ambient_bed'
+  | 'gravity_flip'
+  | 'echo_spawn'
+  | 'ink_cast'
+  | 'ink_stream'
+  | 'seal_shatter'
+  | 'boss_defeat';
 
 export type AmbientTrackId =
   | 'silent'
@@ -62,11 +68,13 @@ export type AmbientTrackId =
   | 'sanctuary'
   | 'act2_liminal'
   | 'act3_ethereal'
-  | 'act4_sovereign';
+  | 'act4_sovereign'
+  | 'act5_unwritten'
+  | 'act6_singularity';
 
 export interface AmbientTrackContext {
   screen?: GameScreen;
-  act?: 1 | 2 | 3 | 4;
+  act?: 1 | 2 | 3 | 4 | 5 | 6;
   visualArchetype?: number;
   stageIndex?: number;
   theme?: Partial<ChapterTheme>;
@@ -82,7 +90,7 @@ export function resolveAmbientTrack(
     return 'title';
   }
   if (ctx.screen === 'OUTRO_4D') {
-    return 'act3_ethereal';
+    return 'act6_singularity';
   }
   if (ctx.screen === 'TRANSITION_3D' || ctx.screen === 'PLAYING_3D') {
     return 'sanctuary';
@@ -92,6 +100,12 @@ export function resolveAmbientTrack(
   }
   if (ctx.stageIndex === 12 || ctx.visualArchetype === 4) {
     return 'sanctuary';
+  }
+  if (ctx.act === 6 || ctx.visualArchetype === 10) {
+    return 'act6_singularity';
+  }
+  if (ctx.act === 5 || ctx.visualArchetype === 9) {
+    return 'act5_unwritten';
   }
   if (ctx.act === 4 || ctx.visualArchetype === 7 || ctx.visualArchetype === 8) {
     return 'act4_sovereign';
@@ -149,6 +163,12 @@ export const REGISTERED_SOUND_CUES: Record<SoundCueId, SoundCueMetadata> = {
   quest_complete: { id: 'quest_complete', category: 'portal', description: 'Daily quest completion lumen reward chime' },
   sanctuary_drone: { id: 'sanctuary_drone', category: 'ambient', description: '3D Sanctuary sustained drone' },
   ambient_bed: { id: 'ambient_bed', category: 'ambient', description: 'Chapter-reactive adaptive ambient soundtrack' },
+  gravity_flip: { id: 'gravity_flip', category: 'movement', description: 'Gravity prism polarity inversion sweep' },
+  echo_spawn: { id: 'echo_spawn', category: 'movement', description: 'Temporal Echo clone harmonic resonance' },
+  ink_cast: { id: 'ink_cast', category: 'movement', description: 'Self-cast temporary ink ledge stamp' },
+  ink_stream: { id: 'ink_stream', category: 'movement', description: 'Ink-Stream spline conduit glide' },
+  seal_shatter: { id: 'seal_shatter', category: 'portal', description: 'Boss or hub seal pylon shatter' },
+  boss_defeat: { id: 'boss_defeat', category: 'portal', description: 'Polytope warden defeat chord' },
 };
 
 interface ActiveAmbientInstance {
@@ -1074,6 +1094,30 @@ class SoundEngine {
         { freq: 739.99, time: 0.57, dur: 1.75, vel: 0.085, wave: 'triangle', detuneCents: 6 },
         { freq: 1174.66, time: 0.62, dur: 1.85, vel: 0.07, wave: 'sine', harmonicRatio: 2, harmonicLevel: 0.16 },
       ];
+    } else if (chapterIndex >= 85) {
+      // Act VI — The Fifth Axis: Radiant 5D Cosmic Polychord Fanfare
+      steps = [
+        { freq: 146.83, time: 0.0, dur: 1.9, vel: 0.08, wave: 'triangle' },
+        { freq: 220.0, time: 0.04, dur: 1.8, vel: 0.075, wave: 'sine' },
+        { freq: 329.63, time: 0.08, dur: 0.42, vel: 0.09, wave: 'sine', detuneCents: -6 },
+        { freq: 440.0, time: 0.15, dur: 0.44, vel: 0.09, wave: 'triangle', detuneCents: 6 },
+        { freq: 587.33, time: 0.22, dur: 0.48, vel: 0.095, wave: 'sine', harmonicRatio: 2, harmonicLevel: 0.22 },
+        { freq: 739.99, time: 0.3, dur: 0.54, vel: 0.095, wave: 'sine' },
+        { freq: 987.77, time: 0.38, dur: 0.65, vel: 0.1, wave: 'triangle', detuneCents: 5 },
+        { freq: 1174.66, time: 0.46, dur: 0.8, vel: 0.085, wave: 'sine', harmonicRatio: 2, harmonicLevel: 0.2 },
+        { freq: 1479.98, time: 0.55, dur: 1.85, vel: 0.075, wave: 'sine', detuneCents: 6 },
+      ];
+    } else if (chapterIndex >= 73) {
+      // Act V — The Unwritten Margin: Stark fractured minor-9th resolve
+      steps = [
+        { freq: 185.0, time: 0.0, dur: 1.5, vel: 0.08, wave: 'triangle' },
+        { freq: 277.18, time: 0.07, dur: 0.36, vel: 0.09, wave: 'sine', detuneCents: -5 },
+        { freq: 329.63, time: 0.14, dur: 0.38, vel: 0.09, wave: 'triangle', detuneCents: 5 },
+        { freq: 440.0, time: 0.22, dur: 0.42, vel: 0.095, wave: 'sine', harmonicRatio: 2, harmonicLevel: 0.2 },
+        { freq: 554.37, time: 0.31, dur: 0.48, vel: 0.095, wave: 'sine' },
+        { freq: 739.99, time: 0.4, dur: 1.4, vel: 0.09, wave: 'sine', detuneCents: 4 },
+        { freq: 1108.73, time: 0.48, dur: 1.5, vel: 0.065, wave: 'sine', harmonicRatio: 2, harmonicLevel: 0.15 },
+      ];
     } else {
       // Fallback uplifting triad cascade
       steps = [
@@ -1156,7 +1200,16 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     const clamped = Math.max(0.1, Math.min(1, proximity));
-    const root = act === 4 ? 293.66 : act === 3 ? 246.94 : 220.0;
+    const root =
+      act === 6
+        ? 349.23
+        : act === 5
+          ? 311.13
+          : act === 4
+            ? 293.66
+            : act === 3
+              ? 246.94
+              : 220.0;
 
     [root, root * 1.5].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -1252,13 +1305,17 @@ class SoundEngine {
 
     // 3. Staggered ink-ripple shimmer pips into the next plane
     const shimmerNotes =
-      act === 4
-        ? [659.25, 880.0, 1174.66, 1479.98, 1760.0]
-        : act === 3
-          ? [587.33, 880.0, 1174.66, 1567.98]
-          : higherDim
-            ? [659.25, 987.77, 1318.51, 1661.22]
-            : [783.99, 1046.5, 1318.51];
+      act === 6
+        ? [739.99, 987.77, 1318.51, 1661.22, 1975.53]
+        : act === 5
+          ? [622.25, 830.61, 1108.73, 1479.98]
+          : act === 4
+            ? [659.25, 880.0, 1174.66, 1479.98, 1760.0]
+            : act === 3
+              ? [587.33, 880.0, 1174.66, 1567.98]
+              : higherDim
+                ? [659.25, 987.77, 1318.51, 1661.22]
+                : [783.99, 1046.5, 1318.51];
     shimmerNotes.forEach((freq, idx) => {
       const pip = ctx.createOscillator();
       const pipGain = ctx.createGain();
@@ -1444,6 +1501,126 @@ class SoundEngine {
     });
   }
 
+  public playGravityFlip(inverted: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    if (inverted) {
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.19);
+    } else {
+      osc.frequency.setValueAtTime(620, now);
+      osc.frequency.exponentialRampToValueAtTime(230, now + 0.19);
+    }
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  public playEchoSpawn(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [440, 659.25, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + idx * 0.032;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.detune.setValueAtTime(idx % 2 === 0 ? -8 : 8, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.065, t0 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
+  }
+
+  public playInkCast(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.12);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.1, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  public playInkStream(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(329.63, now);
+    osc.frequency.exponentialRampToValueAtTime(987.77, now + 0.24);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  public playSealShatter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 783.99, 1046.5, 1318.51].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + idx * 0.025;
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.085, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.34);
+    });
+  }
+
+  public playBossDefeat(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [220, 329.63, 440, 659.25, 880, 1318.51].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + idx * 0.055;
+      osc.type = idx < 2 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.09, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.72);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.75);
+    });
+  }
+
   private ensureAmbientMasterGain(ctx: AudioContext): GainNode {
     if (!this.ambientMasterGain) {
       const master = ctx.createGain();
@@ -1564,7 +1741,11 @@ class SoundEngine {
                   ? 1150 + warmth * 420 + clampedIntensity * 260
                   : trackId === 'act4_sovereign'
                     ? 1280 + warmth * 440 + clampedIntensity * 320
-                    : 580 + warmth * 180;
+                    : trackId === 'act5_unwritten'
+                      ? 920 + warmth * 320 + clampedIntensity * 260
+                      : trackId === 'act6_singularity'
+                        ? 1440 + warmth * 480 + clampedIntensity * 340
+                        : 580 + warmth * 180;
         try {
           this.activeAmbient.toneFilter.frequency.cancelScheduledValues(now);
           this.activeAmbient.toneFilter.frequency.setValueAtTime(
@@ -2059,6 +2240,113 @@ class SoundEngine {
           osc.stop(t + 2.3);
           harmonic.stop(t + 2.3);
         }, 1950);
+        intervals.push(chimeId);
+      }
+    } else if (trackId === 'act5_unwritten') {
+      // Act V: The Unwritten Margin — Stark fractured minimalist pulse & crystalline minor-9th
+      targetVol = 0.032;
+      toneFilter = ctx.createBiquadFilter();
+      toneFilter.type = 'lowpass';
+      toneFilter.Q.setValueAtTime(1.5, now);
+      toneFilter.frequency.setValueAtTime(
+        920 + warmth * 320 + stageIntensity * 260,
+        now,
+      );
+      toneFilter.connect(breathGain);
+      nodes.push(toneFilter);
+
+      addOsc('triangle', 123.47, -3, 0.28, toneFilter); // B2
+      addOsc('sine', 185.0, 5, 0.2, toneFilter); // F#3
+      addOsc('sine', 277.18, -6, 0.14, toneFilter); // C#4
+      addOsc('triangle', 329.63, 7, 0.09, toneFilter); // E4
+      addLfo(0.11, 240, toneFilter.frequency);
+      addLfo(0.08, 0.16, breathGain.gain);
+
+      if (typeof window !== 'undefined') {
+        let step = 0;
+        const marginNotes = [554.37, 659.25, 739.99, 880.0, 1108.73];
+        const pulseId = window.setInterval(() => {
+          if (
+            this.muted ||
+            this.pageHidden ||
+            !this.ctx ||
+            this.ctx.state !== 'running'
+          ) {
+            return;
+          }
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const freq = marginNotes[step % marginNotes.length];
+          step += 1;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.06, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+          osc.connect(g);
+          g.connect(trackGain);
+          osc.start(t);
+          osc.stop(t + 0.9);
+        }, 1600);
+        intervals.push(pulseId);
+      }
+    } else if (trackId === 'act6_singularity') {
+      // Act VI: The Fifth Axis — Radiant Prismatic 5D Cosmic Polychord Pad
+      targetVol = 0.035;
+      toneFilter = ctx.createBiquadFilter();
+      toneFilter.type = 'lowpass';
+      toneFilter.Q.setValueAtTime(1.2, now);
+      toneFilter.frequency.setValueAtTime(
+        1440 + warmth * 480 + stageIntensity * 340,
+        now,
+      );
+      toneFilter.connect(breathGain);
+      nodes.push(toneFilter);
+
+      addOsc('sine', 110.0, -4, 0.28, toneFilter); // A2
+      addOsc('triangle', 164.81, 6, 0.19, toneFilter); // E3
+      addOsc('sine', 246.94, -7, 0.14, toneFilter); // B3
+      addOsc('triangle', 329.63, 7, 0.12, toneFilter); // E4
+      addOsc('sine', 415.3, -5, 0.1, toneFilter); // G#4
+      addOsc('sine', 659.25, 6, 0.06 + stageIntensity * 0.03, toneFilter);
+      addLfo(0.07, 420, toneFilter.frequency);
+      addLfo(0.055, 0.15, breathGain.gain);
+
+      if (typeof window !== 'undefined') {
+        let arpIdx = 0;
+        const fifthScale = [659.25, 830.61, 987.77, 1174.66, 1318.51, 1661.22];
+        const chimeId = window.setInterval(() => {
+          if (
+            this.muted ||
+            this.pageHidden ||
+            !this.ctx ||
+            this.ctx.state !== 'running'
+          ) {
+            return;
+          }
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const harmonic = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const freq =
+            fifthScale[(arpIdx + Math.floor(Math.random() * 2)) % fifthScale.length];
+          arpIdx += 1;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          harmonic.type = 'triangle';
+          harmonic.frequency.setValueAtTime(freq * 1.5, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.06, t + 0.14);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 2.35);
+          osc.connect(g);
+          harmonic.connect(g);
+          g.connect(trackGain);
+          osc.start(t);
+          harmonic.start(t);
+          osc.stop(t + 2.4);
+          harmonic.stop(t + 2.4);
+        }, 1850);
         intervals.push(chimeId);
       }
     }
