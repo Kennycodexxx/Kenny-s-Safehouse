@@ -13,6 +13,7 @@ import {
   type ControlProfile,
 } from './controlsConfig';
 import { TOTAL_LUMENS } from './levels';
+import { useTranslation } from './i18n';
 import {
   getShopSkinById,
   getSovereignAuraPalette,
@@ -47,33 +48,6 @@ interface PlatformBox {
   h: number;
   d: number;
 }
-
-const DIALOGUE_BEATS = [
-  {
-    speaker: 'The Creator',
-    text: 'Welcome, Dot. From a quiet square in Flat Town across twelve levels of ink and light, you climbed out of your plane to meet me.',
-  },
-  {
-    speaker: 'Dot',
-    text: 'Everything here has volume—front, back, and depth! This is what I saw in that single flashing moment when the Pulsing Circle caught me.',
-  },
-  {
-    speaker: 'The Creator',
-    text: 'Yet look above the Sanctuary, Dot. Notice that violet lattice folding through the sky—even I cannot comprehend what casts it.',
-  },
-  {
-    speaker: 'Dot',
-    text: 'Wait... even you don’t understand it? You mean there is a dimension higher than the 3D dimension?!',
-  },
-  {
-    speaker: 'The Creator',
-    text: 'Yes. Beyond height, width, and depth lies a Fourth Dimension ruled by an entity whispered of only as the 4D Monarch.',
-  },
-  {
-    speaker: 'The Creator',
-    text: 'Take this new mission, Dot: step past my Sanctuary through the fifteen levels ahead, and discover what lies beyond the 3rd dimension.',
-  },
-];
 
 // Reusable math scratchpads outside animation tick (zero GC)
 const _vec3A = new THREE.Vector3();
@@ -147,6 +121,8 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
   onJourneyComplete,
   onProgressChange,
 }) => {
+  const { t } = useTranslation();
+  const sanctuaryBeats = t.sanctuary.dialogueBeats;
   const effectiveControlProfile =
     controlProfile ?? getActiveControlProfile(createDefaultControlsStore());
   const controlProfileRef = useRef(effectiveControlProfile);
@@ -1375,7 +1351,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
   const handleNextDialogue = () => {
     if (dialogueIndex === null) return;
     soundEngine.playDialogueBlip();
-    if (dialogueIndex + 1 < DIALOGUE_BEATS.length) {
+    if (dialogueIndex + 1 < sanctuaryBeats.length) {
       setDialogueIndex(dialogueIndex + 1);
     } else {
       setDialogueIndex(null);
@@ -1447,7 +1423,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
             onClick={handleOpenDialogue}
             className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm shadow-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {metCreator ? 'Speak Again with the Creator' : 'Meet the 3D Creator'}
+            {metCreator ? t.sanctuary.speakAgainCreator : t.sanctuary.meetCreator}
           </button>
         </div>
       )}
@@ -1456,17 +1432,17 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
       {dialogueIndex !== null && (
         <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] md:bottom-24 left-1/2 -translate-x-1/2 z-30 w-[min(640px,92vw)] rounded-2xl bg-[#0D1321]/95 border border-amber-400/30 p-4 sm:p-6 shadow-2xl">
           <div className="flex items-center justify-between text-xs text-amber-300 font-medium mb-2">
-            <span>{DIALOGUE_BEATS[dialogueIndex].speaker}</span>
+            <span>{sanctuaryBeats[dialogueIndex]?.speaker}</span>
             <span className="font-mono tabular-nums text-slate-400">
-              {dialogueIndex + 1} / {DIALOGUE_BEATS.length}
+              {dialogueIndex + 1} / {sanctuaryBeats.length}
             </span>
           </div>
           <p className="text-sm sm:text-base text-slate-100 leading-relaxed">
-            {DIALOGUE_BEATS[dialogueIndex].text}
+            {sanctuaryBeats[dialogueIndex]?.text}
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="text-[11px] sm:text-xs text-slate-400 font-mono tabular-nums">
-              Lumens {lumensCount}/{TOTAL_LUMENS} · Time {formattedTime} · Falls{' '}
+              {t.common.lumens} {lumensCount}/{TOTAL_LUMENS} · {t.common.time} {formattedTime} · {t.common.falls}{' '}
               {deaths}
             </div>
             <button
@@ -1474,9 +1450,9 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
               onClick={handleNextDialogue}
               className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {dialogueIndex + 1 < DIALOGUE_BEATS.length
-                ? 'Continue'
-                : 'Accept New Mission'}
+              {dialogueIndex + 1 < sanctuaryBeats.length
+                ? t.common.continueLabel
+                : t.sanctuary.acceptNewMission}
             </button>
           </div>
         </div>
@@ -1644,7 +1620,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
           onClick={() => setDockCollapsed((v) => !v)}
           className="px-3 py-1 rounded-t-lg bg-[#0D1321]/95 border border-b-0 border-white/15 text-[11px] font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
         >
-          {dockCollapsed ? '▴ Show Controls (H)' : '▾ Hide Controls (H)'}
+          {dockCollapsed ? t.sanctuary.showControls : t.sanctuary.hideControls}
         </button>
 
         <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-xl bg-[#0D1321]/95 border border-white/15 shadow-2xl max-w-[94vw]">
@@ -1659,7 +1635,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              3D Depth
+              {t.sanctuary.depth3D}
             </button>
             <button
               type="button"
@@ -1670,7 +1646,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              2D Slice View
+              {t.sanctuary.slice2D}
             </button>
             <button
               type="button"
@@ -1681,14 +1657,14 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              Sanctuary Orbit
+              {t.sanctuary.orbitSanctuary}
             </button>
           </div>
 
           <span className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap">
-            Move: ↑ / ↓ / {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
-            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveRight, 1)} · Jump / 2×:{' '}
-            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 1)} · Phase:{' '}
+            {t.hud.legendMove}: ↑ / ↓ / {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveRight, 1)} · {t.titleScreen.jumpLabel} / 2×:{' '}
+            {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 1)} · {t.hud.legendPhase}:{' '}
             {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.phase, 1)}
           </span>
 
@@ -1699,7 +1675,7 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
                 onClick={onOpenControls}
                 className="px-3 py-1.5 text-xs font-medium rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Controls
+                {t.sanctuary.controlsBtn}
               </button>
             )}
             <button
@@ -1707,14 +1683,14 @@ export const Sanctuary3D: React.FC<Sanctuary3DProps> = ({
               onClick={onToggleMute}
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {muted ? 'Unmute' : 'Mute'}
+              {muted ? t.common.unmute : t.common.mute}
             </button>
             <button
               type="button"
               onClick={onOpenChapters}
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Chapters
+              {t.sanctuary.chaptersBtn}
             </button>
           </div>
         </div>

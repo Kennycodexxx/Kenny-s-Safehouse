@@ -18,6 +18,7 @@ import {
   TOTAL_LUMENS,
 } from '../game/levels';
 import { SAGA_ACTS } from '../game/story';
+import { useTranslation } from '../game/i18n';
 import {
   MAX_STAGE_INDEX,
   SANCTUARY_STAGE_INDEX,
@@ -26,6 +27,7 @@ import {
   type JourneyProgress,
 } from '../game/types';
 import { AchievementBadgeIcon } from './AchievementBadge';
+import { LanguageSelector } from './LanguageSelector';
 
 interface ChapterOverlayProps {
   mode: 'chapters' | 'pause' | 'complete';
@@ -456,6 +458,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
   onRestartJourney,
   onClose,
 }) => {
+  const { t, languageInfo } = useTranslation();
   const [activeTab, setActiveTab] = useState<AtlasTab>(
     () => initialTab ?? getTabForStage(currentChapterIndex),
   );
@@ -487,24 +490,28 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
       .padStart(2, '0');
     const pauseTitle =
       currentChapterIndex === SANCTUARY_STAGE_INDEX
-        ? '3D Sanctuary of the Creator'
+        ? t.chaptersOverlay.sanctuaryTitle
         : currentChapterDef
           ? `${formatStageShortLabel(currentChapterDef)} · ${currentChapterDef.title}`
-          : 'Dot Ascension';
+          : t.common.appTitle;
+    const pauseUnitLabel =
+      t.chaptersOverlay.unitLabels[currentChapterDef?.stageKind ?? 'level'];
     return (
       <div className="fixed inset-0 z-40 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
         <div className="w-full max-w-md rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 text-center shadow-2xl my-auto">
           <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
-            Journey Paused
+            {t.chaptersOverlay.journeyPaused}
           </p>
           <h2 className="font-display text-2xl font-semibold text-white mt-1">
             {pauseTitle}
           </h2>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-slate-300 font-mono tabular-nums">
-            <span>Tokens {score}</span>
+            <span>
+              {t.common.tokens} {score.toLocaleString(languageInfo.bcp47)}
+            </span>
             <span aria-hidden="true">·</span>
             <span>
-              Lumens {lumensCount}/{TOTAL_LUMENS}
+              {t.common.lumens} {lumensCount}/{TOTAL_LUMENS}
             </span>
             {checkpointLabel && (
               <>
@@ -514,18 +521,18 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             )}
             <span aria-hidden="true">·</span>
             <span>
-              Run {runMins}:{runSecs}
+              {t.common.run} {runMins}:{runSecs}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              Total {mins}:{secs}
+              {t.common.total} {mins}:{secs}
             </span>
           </div>
 
           <div className="mt-4 rounded-xl bg-white/[0.03] border border-white/10 px-3.5 py-2.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span className="uppercase tracking-[0.14em] text-slate-300 font-medium">
-                Milestone Badges
+                {t.chaptersOverlay.milestoneBadges}
               </span>
               <span className="font-mono tabular-nums text-amber-300">
                 {unlockedAchievements.length}/{ACHIEVEMENTS.length}
@@ -551,18 +558,22 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               </div>
             ) : (
               <p className="mt-1.5 text-[11px] text-slate-500">
-                No milestone badges unlocked yet.
+                {t.chaptersOverlay.noBadgesYet}
               </p>
             )}
           </div>
 
-          <div className="mt-5 flex flex-col gap-2.5">
+          <div className="mt-3.5">
+            <LanguageSelector variant="modal" />
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2.5">
             <button
               type="button"
               onClick={onResume}
               className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors cursor-pointer"
             >
-              Resume Journey
+              {t.chaptersOverlay.resumeJourney}
             </button>
             {onRestartChapter && (
               <button
@@ -570,17 +581,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={onRestartChapter}
                 className="w-full py-2.5 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-sm transition-colors cursor-pointer"
               >
-                Restart{' '}
-                {currentChapterDef?.stageKind === 'trial'
-                  ? 'Trial'
-                  : currentChapterDef?.stageKind === 'domain'
-                    ? 'Domain'
-                    : currentChapterDef?.stageKind === 'anomaly'
-                      ? 'Anomaly'
-                      : currentChapterDef?.stageKind === 'singularity'
-                        ? 'Singularity'
-                        : 'Level'}{' '}
-                from Start
+                ↺ {pauseUnitLabel} · {t.chaptersOverlay.restartFromStart}
               </button>
             )}
 
@@ -591,7 +592,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={onOpenQuests}
                   className="py-2.5 px-3 rounded-xl border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/15 font-medium text-xs transition-colors cursor-pointer"
                 >
-                  Quests ({dailyQuestsCompleted}/3)
+                  {t.chaptersOverlay.questsShort} ({dailyQuestsCompleted}/3)
                 </button>
               )}
               {onOpenShop && (
@@ -600,7 +601,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={onOpenShop}
                   className="py-2.5 px-3 rounded-xl border border-amber-400/35 text-amber-200 hover:bg-amber-500/15 font-medium text-xs transition-colors cursor-pointer"
                 >
-                  Lumens Shop
+                  {t.chaptersOverlay.lumensShop}
                 </button>
               )}
               {onOpenChapters && (
@@ -609,7 +610,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={onOpenChapters}
                   className="py-2.5 px-3 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-xs transition-colors cursor-pointer"
                 >
-                  Chapters
+                  {t.titleScreen.chapters}
                 </button>
               )}
               <button
@@ -617,7 +618,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={onOpenLeaderboard}
                 className="py-2.5 px-3 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-xs transition-colors cursor-pointer"
               >
-                Leaderboard
+                {t.titleScreen.leaderboard}
               </button>
             </div>
 
@@ -627,7 +628,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={onOpenControls}
                 className="w-full py-2.5 rounded-xl border border-sky-400/35 text-sky-200 hover:bg-sky-500/15 font-medium text-sm transition-colors cursor-pointer"
               >
-                Edit Control Icons & Keys
+                {t.chaptersOverlay.editControlsAndKeys}
               </button>
             )}
 
@@ -636,7 +637,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={onReturnTitle}
               className="w-full py-2.5 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-sm transition-colors cursor-pointer"
             >
-              Return to Title
+              {t.chaptersOverlay.returnToTitle}
             </button>
           </div>
         </div>
@@ -655,49 +656,20 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
       recentAchievementIds.length > 0
         ? unlockedAchievements.filter((a) => recentSet.has(a.id))
         : unlockedAchievements.slice(0, 6);
+    const banner = t.chaptersOverlay.completeBanners[completeVariant];
 
     return (
       <div className="fixed inset-0 z-40 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
         <ChapterCompleteExplosion variant={completeVariant} />
         <div className="relative z-10 w-full max-w-3xl rounded-2xl bg-[#0D1321] border border-amber-400/30 p-4 sm:p-7 text-center shadow-2xl my-auto">
           <p className="text-xs uppercase tracking-[0.22em] text-amber-300">
-            {isFifthAxis
-              ? 'Act VI Complete · Architect of the Fifth Axis'
-              : isUnwrittenMargin
-                ? 'Act V Complete · Across the Unwritten Margin'
-                : isSovereignCrown
-                  ? 'Act IV Complete · Weaver of the Continuum'
-                  : isAscension
-                    ? 'Act III Complete · Crowned Ascended Sovereign'
-                    : isMonarch
-                      ? 'Act II Complete · Encounter with the 4D Monarch'
-                      : 'Act I Complete · New Mission Unlocked'}
+            {banner.eyebrow}
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white mt-2">
-            {isFifthAxis
-              ? 'Apotheosis Across All 97 Dimensional Stages'
-              : isUnwrittenMargin
-                ? 'Act VI Unlocked · Beyond Revision Into the Fifth Axis'
-                : isSovereignCrown
-                  ? 'Act V Unlocked · The Unwritten Margin Tears Open'
-                  : isAscension
-                    ? 'Act IV Unlocked · Crown of the Four Axes'
-                    : isMonarch
-                      ? 'Beyond the 3rd Dimension Awaits'
-                      : 'The Twist: A Dimension Higher Than 3D'}
+            {banner.title}
           </h2>
           <p className="text-sm text-slate-300 leading-relaxed mt-3 max-w-2xl mx-auto">
-            {isFifthAxis
-              ? 'From Flat Town’s first square through the 3D Sanctuary, the 4D Sovereign Domains, Null’s Unwritten Margin, and twelve Fifth-Axis Singularities—Dot harmonized all five dimensions beside The Creator and the 4D Monarch.'
-              : isUnwrittenMargin
-                ? 'Navigating 90° Anomaly Ink-Portals across floors, walls, and ceilings with Temporal Echoes and Ink Ledges, Dot defeated Arch-Draftsman Null. Twelve harmonic Singularities of Act VI · The Fifth Axis now open beyond the white-out rift.'
-                : isSovereignCrown
-                  ? 'After harmonizing all 25 Sovereign Domains, Null Erasure tears white-out rifts across the page. Twelve 90° Anomaly stages of Act V · The Unwritten Margin—where every Ink-Portal rotates gravity 90° across horizontal and vertical planes—now await ahead.'
-                  : isAscension
-                    ? 'Crowned with twin orbiting 4D Hyper-Rings by the 4D Monarch, Dot now ascends as Sovereign of the Fourth Axis. Twenty-five brand-new Sovereign Domains—complete with Vector Rails, Void Sentinels, Pulse Barriers, and Rift Stalkers—await ahead.'
-                    : isMonarch
-                      ? 'Crossing 15 escalating levels led Dot face-to-face with the 4D Monarch. Now twenty sovereign higher-dimensional Trials await beyond the Hyper-Aperture.'
-                      : 'Meeting The Creator after 12 levels revealed a startling truth: a Fourth Dimension looms above the Sanctuary that neither Dot nor even The Creator can comprehend. Dot now embarks on 15 escalating levels.'}
+            {banner.body}
           </p>
 
           {/* 6-Act Saga Roadmap */}
@@ -714,6 +686,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 (isAscension && idx === 3) ||
                 (isSovereignCrown && idx === 4) ||
                 ((isUnwrittenMargin || isFifthAxis) && idx === 5);
+              const localizedAct = t.chaptersOverlay.sagaActs[act.id] ?? act;
               return (
                 <div
                   key={act.id}
@@ -725,17 +698,17 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 >
                   <div className="flex items-center justify-between text-xs font-semibold">
                     <span className={highlighted ? 'text-fuchsia-300' : 'text-amber-300'}>
-                      {act.actNumber}
+                      {localizedAct.actNumber}
                     </span>
                     <span className="font-mono tabular-nums text-slate-400">
-                      {act.levelCount} {act.unitLabel}
+                      {act.levelCount} {localizedAct.unitLabel}
                     </span>
                   </div>
                   <div className="text-xs font-semibold text-white mt-1">
-                    {act.title}
+                    {localizedAct.title}
                   </div>
                   <p className="text-[11px] text-slate-400 leading-relaxed mt-1">
-                    {act.milestone}
+                    {localizedAct.milestone}
                   </p>
                 </div>
               );
@@ -744,19 +717,23 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
 
           <div className="mt-5 grid grid-cols-3 gap-3 py-3.5 border-y border-white/10">
             <div>
-              <div className="text-xs text-slate-400">Enlightenment Tokens</div>
+              <div className="text-xs text-slate-400">
+                {t.chaptersOverlay.enlightenmentTokens}
+              </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-white mt-0.5">
-                {score}
+                {score.toLocaleString(languageInfo.bcp47)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-400">Lumens</div>
+              <div className="text-xs text-slate-400">{t.common.lumens}</div>
               <div className="font-mono tabular-nums text-xl font-semibold text-amber-300 mt-0.5">
                 {lumensCount}/{TOTAL_LUMENS}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-400">Time · Falls</div>
+              <div className="text-xs text-slate-400">
+                {t.chaptersOverlay.timeAndFalls}
+              </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-white mt-0.5">
                 {mins}:{secs} · {deaths}
               </div>
@@ -768,11 +745,12 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               <div className="flex items-center justify-between text-xs">
                 <span className="uppercase tracking-[0.16em] text-amber-300/90 font-medium">
                   {recentAchievementIds.length > 0
-                    ? 'New Milestones Unlocked'
-                    : 'Earned Milestone Badges'}
+                    ? t.chaptersOverlay.newMilestonesUnlocked
+                    : t.chaptersOverlay.earnedMilestoneBadges}
                 </span>
                 <span className="font-mono tabular-nums text-slate-400">
-                  {unlockedAchievements.length}/{ACHIEVEMENTS.length} Total
+                  {unlockedAchievements.length}/{ACHIEVEMENTS.length}{' '}
+                  {t.chaptersOverlay.totalCountSuffix}
                 </span>
               </div>
               <div className="mt-2.5 flex flex-wrap gap-2">
@@ -812,7 +790,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={() => onSelectChapter(13)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Begin Act II · Level 1 of 15
+                  {banner.primaryBtn}
                 </button>
               )}
             {isMonarch && (
@@ -821,7 +799,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={() => onSelectChapter(28)}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Begin Act III · Trial 1 of 20
+                {banner.primaryBtn}
               </button>
             )}
             {isAscension && (
@@ -831,7 +809,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={() => onSelectChapter(48)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Begin Act IV · Domain 1 of 25
+                  {banner.primaryBtn}
                 </button>
                 {onWatchMonarchFinale && (
                   <button
@@ -839,7 +817,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                     onClick={onWatchMonarchFinale}
                     className="px-5 py-2.5 rounded-xl border border-fuchsia-400/45 text-fuchsia-200 hover:bg-fuchsia-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Rewatch 4D Finale
+                    {t.chaptersOverlay.rewatchFinale}
                   </button>
                 )}
               </>
@@ -851,7 +829,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={() => onSelectChapter(73)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Begin Act V · Anomaly 1 of 12
+                  {banner.primaryBtn}
                 </button>
                 {onWatchMonarchFinale && (
                   <button
@@ -859,7 +837,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                     onClick={onWatchMonarchFinale}
                     className="px-5 py-2.5 rounded-xl border border-fuchsia-400/45 text-fuchsia-200 hover:bg-fuchsia-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Rewatch 4D Finale
+                    {t.chaptersOverlay.rewatchFinale}
                   </button>
                 )}
               </>
@@ -870,7 +848,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={() => onSelectChapter(85)}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Begin Act VI · Singularity 1 of 12
+                {banner.primaryBtn}
               </button>
             )}
             {isFifthAxis && (
@@ -880,7 +858,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={() => onSelectChapter(SANCTUARY_STAGE_INDEX)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Revisit 3D Sanctuary
+                  {banner.primaryBtn}
                 </button>
                 {onWatchMonarchFinale && (
                   <button
@@ -888,7 +866,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                     onClick={onWatchMonarchFinale}
                     className="px-5 py-2.5 rounded-xl border border-fuchsia-400/45 text-fuchsia-200 hover:bg-fuchsia-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Rewatch 4D Finale
+                    {t.chaptersOverlay.rewatchFinale}
                   </button>
                 )}
               </>
@@ -903,22 +881,22 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               isSovereignCrown ||
               isUnwrittenMargin ||
               isFifthAxis
-                ? 'Continue Exploring'
-                : 'Stay in 3D Sanctuary'}
+                ? t.chaptersOverlay.continueExploring
+                : t.chaptersOverlay.stayInSanctuary}
             </button>
             <button
               type="button"
               onClick={onOpenLeaderboard}
               className="px-5 py-2.5 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Leaderboard
+              {t.titleScreen.leaderboard}
             </button>
             <button
               type="button"
               onClick={onRestartJourney}
               className="px-5 py-2.5 rounded-xl border border-white/15 text-slate-200 hover:bg-white/10 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Play Again
+              {t.chaptersOverlay.playAgain}
             </button>
           </div>
         </div>
@@ -935,16 +913,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
         const active = ch.index === currentChapterIndex;
         const best = leaderboard[ch.index]?.[0];
         const isPerfect = perfectSet.has(ch.index);
-        const unitLabel =
-          ch.stageKind === 'level'
-            ? 'Level'
-            : ch.stageKind === 'trial'
-              ? 'Trial'
-              : ch.stageKind === 'domain'
-                ? 'Domain'
-                : ch.stageKind === 'anomaly'
-                  ? 'Anomaly'
-                  : 'Singularity';
+        const unitLabel = t.chaptersOverlay.unitLabels[ch.stageKind];
         const isAct3 = ch.act === 3;
         const isAct4 = ch.act === 4;
         const isAct5 = ch.act === 5;
@@ -986,20 +955,26 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums text-amber-300/90">
-                      Best {formatRunTime(best.timeSeconds)}
+                      {t.common.best} {formatRunTime(best.timeSeconds)}
                     </span>
                   </>
                 )}
                 {isPerfect && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-emerald-300 font-medium">Perfect</span>
+                    <span className="text-emerald-300 font-medium">
+                      {t.chaptersOverlay.perfect}
+                    </span>
                   </>
                 )}
               </div>
             </div>
             <span className="text-[11px] font-medium whitespace-nowrap shrink-0">
-              {unlocked ? (active ? 'Current' : 'Play') : 'Locked'}
+              {unlocked
+                ? active
+                  ? t.common.current
+                  : t.common.play
+                : t.common.locked}
             </span>
           </button>
         );
@@ -1018,10 +993,10 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-white">
-                Dimensional Milestone Badges
+                {t.chaptersOverlay.milestoneBadges}
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Reach milestones across deaths, Lumens, ink dispersion, and zero-fall clears.
+                {t.chaptersOverlay.badgesSubtitle}
               </p>
             </div>
             <div className="text-right shrink-0">
@@ -1029,7 +1004,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 {unlockedCount}/{totalCount}
               </div>
               <div className="font-mono tabular-nums text-[10px] text-slate-400">
-                {pct}% Complete
+                {pct}% {t.chaptersOverlay.completePct}
               </div>
             </div>
           </div>
@@ -1075,7 +1050,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                         unlocked ? 'text-amber-300' : 'text-slate-500'
                       }`}
                     >
-                      {unlocked ? 'Earned' : TIER_LABEL[ach.tier]}
+                      {unlocked ? t.chaptersOverlay.earned : TIER_LABEL[ach.tier]}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
@@ -1110,16 +1085,20 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
     );
   };
 
+  const actTabPrefix = t.chaptersOverlay.actTabPrefix;
+
   return (
     <div className="fixed inset-0 z-40 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
       <div className="w-full max-w-2xl rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 shadow-2xl my-auto">
         <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
-              Journey Atlas · 12 → 3D → 15 → 20 → 25 → 12 Anomalies → 12 Singularities
+              {t.chaptersOverlay.journeyAtlasKicker}
             </p>
             <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
-              {activeTab === 'badges' ? 'Milestone Badges' : 'Select Stage'}
+              {activeTab === 'badges'
+                ? t.chaptersOverlay.milestoneBadges
+                : t.chaptersOverlay.selectStage}
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -1131,7 +1110,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   onClick={onWatchMonarchFinale}
                   className="px-3 py-1.5 rounded-lg border border-fuchsia-400/40 text-xs text-fuchsia-200 hover:bg-fuchsia-500/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Replay 4D Finale
+                  {t.chaptersOverlay.replay4DFinale}
                 </button>
               )}
             {onWatchIntro && (
@@ -1140,7 +1119,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                 onClick={onWatchIntro}
                 className="px-3 py-1.5 rounded-lg border border-amber-400/35 text-xs text-amber-200 hover:bg-amber-500/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Replay Intro
+                {t.chaptersOverlay.replayIntro}
               </button>
             )}
             <button
@@ -1148,7 +1127,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={onClose}
               className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Close
+              {t.common.close}
             </button>
           </div>
         </div>
@@ -1183,7 +1162,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={() => setActiveTab('badges')}
               className="text-[11px] font-medium text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              All Badges ({unlockedAchievements.length}/{ACHIEVEMENTS.length})
+              {t.chaptersOverlay.allBadges} ({unlockedAchievements.length}/{ACHIEVEMENTS.length})
             </button>
           </div>
         )}
@@ -1196,16 +1175,16 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
         >
           {(
             [
-              { id: 'act1', label: 'Act I · 12' },
-              { id: 'sanctuary', label: '3D Sanctuary' },
-              { id: 'act2', label: 'Act II · 15' },
-              { id: 'act3', label: 'Act III · 20' },
-              { id: 'act4', label: 'Act IV · 25' },
-              { id: 'act5', label: 'Act V · 12' },
-              { id: 'act6', label: 'Act VI · 12' },
+              { id: 'act1', label: `${actTabPrefix} I · 12` },
+              { id: 'sanctuary', label: t.chaptersOverlay.tabSanctuary },
+              { id: 'act2', label: `${actTabPrefix} II · 15` },
+              { id: 'act3', label: `${actTabPrefix} III · 20` },
+              { id: 'act4', label: `${actTabPrefix} IV · 25` },
+              { id: 'act5', label: `${actTabPrefix} V · 12` },
+              { id: 'act6', label: `${actTabPrefix} VI · 12` },
               {
                 id: 'badges',
-                label: `Badges (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`,
+                label: `${t.chaptersOverlay.tabBadges} (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`,
               },
             ] as const
           ).map((tab) => {
@@ -1248,15 +1227,15 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             >
               <div>
                 <div className="text-sm font-semibold">
-                  Sanctuary of the Creator (Interactive 3D)
+                  {t.chaptersOverlay.sanctuaryCardTitle}
                 </div>
                 <div className="text-xs text-slate-400 mt-1">
-                  Reached after completing Act I Level 12 · Meeting The Creator · The Twist
+                  {t.chaptersOverlay.sanctuaryCardDesc}
                   {bestSanctuary && (
                     <>
                       {' · '}
                       <span className="font-mono tabular-nums text-amber-300/90">
-                        Best {formatRunTime(bestSanctuary.timeSeconds)}
+                        {t.common.best} {formatRunTime(bestSanctuary.timeSeconds)}
                       </span>
                     </>
                   )}
@@ -1265,9 +1244,9 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               <span className="text-xs font-medium whitespace-nowrap shrink-0">
                 {highestUnlocked >= SANCTUARY_STAGE_INDEX
                   ? currentChapterIndex === SANCTUARY_STAGE_INDEX
-                    ? 'Current'
-                    : 'Enter 3D'
-                  : 'Locked'}
+                    ? t.common.current
+                    : t.chaptersOverlay.enter3D
+                  : t.common.locked}
               </span>
             </button>
           )}
@@ -1285,18 +1264,22 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
           {activeTab === 'badges' && renderBadgesPanel()}
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
+        <div className="mt-4">
+          <LanguageSelector variant="modal" />
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
           {highestUnlocked < MAX_STAGE_INDEX ? (
             <button
               type="button"
               onClick={onUnlockAll}
               className="text-xs text-amber-300/90 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
             >
-              Unlock All Stages (Preview Act I–VI & 3D)
+              {t.chaptersOverlay.unlockAll}
             </button>
           ) : (
             <span className="text-xs text-slate-400">
-              All 97 Stages Unlocked · Acts I–VI & 3D Sanctuary
+              {t.chaptersOverlay.allStagesUnlocked}
             </span>
           )}
 
@@ -1306,14 +1289,14 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               onClick={onOpenLeaderboard}
               className="px-3 py-1.5 rounded-lg border border-amber-400/35 text-xs text-amber-200 hover:bg-amber-500/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Leaderboard
+              {t.titleScreen.leaderboard}
             </button>
             <button
               type="button"
               onClick={onReturnTitle}
               className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Title Screen
+              {t.chaptersOverlay.titleScreen}
             </button>
           </div>
         </div>

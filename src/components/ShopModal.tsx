@@ -30,6 +30,7 @@ import {
   type ShopSkinDef,
   type SkinCategory,
 } from '../game/skins';
+import { useTranslation } from '../game/i18n';
 import type { PowerUpKind } from '../game/types';
 
 interface ShopModalProps {
@@ -325,6 +326,10 @@ const LivePreviewCanvas: React.FC<{
           bodyGrad.addColorStop(0, activeDot?.darkCoreHighlight ?? '#5B54D6');
           bodyGrad.addColorStop(0.55, dotColor);
           bodyGrad.addColorStop(1, activeDot?.darkCoreEdge ?? '#1E1B4B');
+        } else if (activeDot?.holidayMotif === 'solstice_crown') {
+          bodyGrad.addColorStop(0, '#FFFFFF');
+          bodyGrad.addColorStop(0.5, '#FEF3C7');
+          bodyGrad.addColorStop(1, '#E11D48');
         } else {
           bodyGrad.addColorStop(0, '#FFFFFF');
           bodyGrad.addColorStop(0.52, dotColor);
@@ -335,10 +340,13 @@ const LivePreviewCanvas: React.FC<{
         ctx.arc(dotX, dotY, 11, 0, Math.PI * 2);
         ctx.fill();
 
+        const isFestiveCrown = activeDot?.holidayMotif === 'solstice_crown';
         ctx.strokeStyle = isDarkSovereignCore
           ? (activeDot?.trailRimColor ?? '#FDE047')
-          : (activeDot?.trailInkColor ?? '#1E1B4B');
-        ctx.lineWidth = isDarkSovereignCore ? 1.65 : 1.45;
+          : isFestiveCrown
+            ? '#FDE047'
+            : (activeDot?.trailInkColor ?? '#1E1B4B');
+        ctx.lineWidth = isDarkSovereignCore || isFestiveCrown ? 1.65 : 1.45;
         ctx.beginPath();
         ctx.arc(dotX, dotY, 10.5, 0, Math.PI * 2);
         ctx.stroke();
@@ -426,13 +434,20 @@ const SkinArtworkPreview: React.FC<{ skin: ShopSkinDef; locked?: boolean }> = ({
                     isDarkCore ? (dp.darkCoreHighlight ?? '#5B54D6') : '#FFFFFF'
                   }
                 />
-                <stop offset="56%" stopColor={dp.dotColor} />
+                <stop
+                  offset="56%"
+                  stopColor={
+                    dp.holidayMotif === 'solstice_crown' ? '#FEF3C7' : dp.dotColor
+                  }
+                />
                 <stop
                   offset="100%"
                   stopColor={
                     isDarkCore
                       ? (dp.darkCoreEdge ?? '#1E1B4B')
-                      : (pColors?.[1] ?? dp.dotColor)
+                      : dp.holidayMotif === 'solstice_crown'
+                        ? '#E11D48'
+                        : (pColors?.[1] ?? dp.dotColor)
                   }
                 />
               </radialGradient>
@@ -481,10 +496,18 @@ const SkinArtworkPreview: React.FC<{ skin: ShopSkinDef; locked?: boolean }> = ({
               isSovereign
                 ? isDarkCore
                   ? dp.trailRimColor
-                  : dp.trailInkColor
+                  : dp.holidayMotif === 'solstice_crown'
+                    ? '#FDE047'
+                    : dp.trailInkColor
                 : undefined
             }
-            strokeWidth={isSovereign ? (isDarkCore ? '1.6' : '1.4') : undefined}
+            strokeWidth={
+              isSovereign
+                ? isDarkCore || dp.holidayMotif === 'solstice_crown'
+                  ? '1.6'
+                  : '1.4'
+                : undefined
+            }
           />
           <ellipse cx="24" cy="25.5" rx="2.1" ry="2.7" fill={dp.dotEyeColor} />
           <ellipse cx="31" cy="25.5" rx="2.1" ry="2.7" fill={dp.dotEyeColor} />
@@ -644,6 +667,43 @@ const SkinArtworkPreview: React.FC<{ skin: ShopSkinDef; locked?: boolean }> = ({
             <polygon points="130,50 133,56 130,62 127,56" fill={fx.landingColors[2]} />
           </g>
         )}
+
+        {fx?.style === 'winter_festival' && (
+          <g>
+            <path
+              d="M0,12 Q55,26 110,14 T220,18"
+              fill="none"
+              stroke="rgba(186, 230, 253, 0.35)"
+              strokeWidth="1"
+            />
+            <circle cx="38" cy="20" r="2.2" fill="#FDE047" />
+            <circle cx="82" cy="18" r="2.1" fill="#FB7185" />
+            <circle cx="126" cy="15" r="2.2" fill="#34D399" />
+            <circle cx="172" cy="20" r="2.1" fill="#67E8F9" />
+            <circle cx="204" cy="18" r="2.1" fill="#FDE047" />
+            <g stroke="#E0F2FE" strokeWidth="1.2" strokeLinecap="round" opacity="0.9">
+              <line x1="158" y1="31" x2="158" y2="43" />
+              <line x1="152.8" y1="34" x2="163.2" y2="40" />
+              <line x1="163.2" y1="34" x2="152.8" y2="40" />
+            </g>
+            <circle cx="58" cy="40" r="1.4" fill="#E0F2FE" opacity="0.82" />
+            <circle cx="96" cy="34" r="1.1" fill="#E0F2FE" opacity="0.75" />
+            <circle cx="188" cy="46" r="1.3" fill="#E0F2FE" opacity="0.8" />
+            <ellipse
+              cx="110"
+              cy="72"
+              rx="42"
+              ry="7"
+              fill="none"
+              stroke={fx.landingRingColor}
+              strokeWidth="1.4"
+              strokeOpacity="0.86"
+            />
+            <circle cx="88" cy="54" r="1.8" fill={fx.landingColors[0]} />
+            <circle cx="112" cy="46" r="2.0" fill={fx.landingColors[1]} />
+            <circle cx="134" cy="55" r="1.8" fill={fx.landingColors[2]} />
+          </g>
+        )}
       </svg>
 
       {fx && (
@@ -673,6 +733,7 @@ const SkinArtworkPreview: React.FC<{ skin: ShopSkinDef; locked?: boolean }> = ({
 const PowerUpArtworkPreview: React.FC<{ powerUp: ShopPowerUpDef }> = ({
   powerUp,
 }) => {
+  const { t } = useTranslation();
   return (
     <div className="relative h-24 w-full rounded-xl bg-[#090E1A] overflow-hidden flex items-center justify-center">
       <div
@@ -683,10 +744,12 @@ const PowerUpArtworkPreview: React.FC<{ powerUp: ShopPowerUpDef }> = ({
         }}
       />
       <span className="absolute top-2.5 left-3 font-mono tabular-nums text-[10px] text-slate-400">
-        KEY [{powerUp.hotkey}]
+        {t.shop.hotkeyLabel.toUpperCase()} [{powerUp.hotkey}]
       </span>
       <span className="absolute top-2.5 right-3 font-mono tabular-nums text-[10px] text-slate-300">
-        {powerUp.durationSeconds > 0 ? `${powerUp.durationSeconds}s` : 'Instant'}
+        {powerUp.durationSeconds > 0
+          ? `${powerUp.durationSeconds}s`
+          : t.shop.instantCast}
       </span>
       <svg
         width="46"
@@ -802,6 +865,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onPreviewSkinChange,
   onClose,
 }) => {
+  const { t, languageInfo } = useTranslation();
   const [section, setSection] = useState<ShopSection>('skins');
   const [filter, setFilter] = useState<ShopFilter>('all');
   const [previewState, setPreviewState] = useState<{
@@ -922,21 +986,23 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/85 font-medium">
-              Atelier Exchange
+              {t.shop.atelierExchange}
             </p>
             <h2
               id="skin-shop-title"
               className="font-display text-2xl font-semibold text-white mt-0.5"
             >
-              Lumens Shop
+              {t.shop.lumensShop}
             </h2>
           </div>
 
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <div className="text-[11px] text-slate-400">Available Currency</div>
+              <div className="text-[11px] text-slate-400">
+                {t.shop.availableCurrency}
+              </div>
               <div className="font-mono tabular-nums text-base font-semibold text-amber-300">
-                {lumenBalance.toLocaleString()} Lumens
+                {lumenBalance.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
               </div>
             </div>
             <button
@@ -947,7 +1013,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               }}
               className="px-4 py-2 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Close
+              {t.common.close}
             </button>
           </div>
         </div>
@@ -971,7 +1037,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Skins ({SHOP_SKINS.length})</span>
+              <span>
+                {t.shop.skinsTab} ({SHOP_SKINS.length})
+              </span>
             </button>
             <button
               type="button"
@@ -988,7 +1056,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               }`}
             >
               <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Power-Ups ({SHOP_POWERUPS.length})</span>
+              <span>
+                {t.shop.powerUpsTab} ({SHOP_POWERUPS.length})
+              </span>
               {totalPowerUpCharges > 0 && (
                 <span
                   className={`font-mono tabular-nums text-[11px] ${
@@ -1003,8 +1073,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
           <p className="text-xs text-slate-400">
             {section === 'skins'
-              ? `${basicDotCount + standardBgCount} Basic (${SKIN_PRICE_LUMENS.toLocaleString()}) · ${exquisiteBgCount} Exquisite (${PREMIUM_BG_SKIN_PRICE_LUMENS.toLocaleString()}) · ${sovereignCount} Sovereign (${SOVEREIGN_SKIN_PRICE_LUMENS.toLocaleString()}–${MAX_SOVEREIGN_SKIN_PRICE_LUMENS.toLocaleString()})`
-              : `${SHOP_POWERUPS.length} tactical charges · Activate via HUD or keys 1–8`}
+              ? `${basicDotCount + standardBgCount} (${SKIN_PRICE_LUMENS.toLocaleString(languageInfo.bcp47)}) · ${exquisiteBgCount} (${PREMIUM_BG_SKIN_PRICE_LUMENS.toLocaleString(languageInfo.bcp47)}) · ${sovereignCount} ${t.shop.sovereign} (${SOVEREIGN_SKIN_PRICE_LUMENS.toLocaleString(languageInfo.bcp47)}–${MAX_SOVEREIGN_SKIN_PRICE_LUMENS.toLocaleString(languageInfo.bcp47)})`
+              : `${SHOP_POWERUPS.length} ${t.shop.charges} · 1–8`}
           </p>
         </div>
 
@@ -1019,8 +1089,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               <div className="flex items-center justify-center sm:justify-start gap-2">
                 <span className="font-semibold text-white">
                   {previewSkin
-                    ? `Previewing · ${previewSkin.name}`
-                    : 'Active Appearance'}
+                    ? `${t.shop.previewing} · ${previewSkin.name}`
+                    : t.shop.activeAppearance}
                 </span>
                 {previewSkin && (
                   <span className="font-mono tabular-nums text-sky-300">
@@ -1030,10 +1100,12 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               </div>
 
               <div className="text-slate-300 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span>Dot: {activeDot ? activeDot.name : 'Chapter Default'}</span>
+                <span>
+                  Dot: {activeDot ? activeDot.name : t.shop.chapterDefault}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Background: {activeBg ? activeBg.name : 'Chapter Default'}
+                  {t.shop.background}: {activeBg ? activeBg.name : t.shop.chapterDefault}
                 </span>
               </div>
 
@@ -1059,8 +1131,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 }}
                 title={
                   ownedSkins.length === 0
-                    ? 'Own at least 1 skin to randomize'
-                    : 'Equip random owned skins for Dot and Background'
+                    ? t.shop.randomize
+                    : t.shop.randomize
                 }
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   ownedSkins.length > 0
@@ -1069,7 +1141,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 }`}
               >
                 <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Randomize</span>
+                <span>{t.shop.randomize}</span>
               </button>
 
               {previewSkin && (
@@ -1078,7 +1150,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   onClick={() => setPreviewState(null)}
                   className="px-3 py-1.5 rounded-lg border border-sky-400/45 text-xs font-medium text-sky-200 hover:bg-sky-400/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  End Preview
+                  {t.shop.endPreview}
                 </button>
               )}
               {equippedDotSkin && !previewSkin && (
@@ -1087,7 +1159,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   onClick={() => onEquipSkin('dot', null)}
                   className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Reset Dot
+                  {t.shop.resetDot}
                 </button>
               )}
               {equippedBgSkin && !previewSkin && (
@@ -1096,7 +1168,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   onClick={() => onEquipSkin('background', null)}
                   className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Reset Background
+                  {t.shop.resetBackground}
                 </button>
               )}
             </div>
@@ -1108,7 +1180,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               onClick={() => onToggleRandomizeOnStart(!randomizeOnStart)}
               className="inline-flex items-center gap-2.5 text-xs text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>Randomize on Start</span>
+              <span>{t.shop.randomizeOnStart}</span>
               <span
                 aria-hidden="true"
                 className={`relative inline-flex h-5 w-9 items-center rounded-full border transition-colors ${
@@ -1130,7 +1202,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   randomizeOnStart ? 'text-amber-300' : 'text-slate-400'
                 }`}
               >
-                {randomizeOnStart ? 'On' : 'Off'}
+                {randomizeOnStart ? t.common.on : t.common.off}
               </span>
             </button>
           </div>
@@ -1145,10 +1217,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           >
             {(
               [
-                { id: 'all', label: `All Skins (${SHOP_SKINS.length})` },
-                { id: 'dot', label: `Basic Dot (${basicDotCount})` },
-                { id: 'sovereign', label: `Sovereign (${sovereignCount})` },
-                { id: 'background', label: `Background (${bgCount})` },
+                { id: 'all', label: `${t.shop.allSkins} (${SHOP_SKINS.length})` },
+                { id: 'dot', label: `${t.shop.basicDot} (${basicDotCount})` },
+                { id: 'sovereign', label: `${t.shop.sovereign} (${sovereignCount})` },
+                { id: 'background', label: `${t.shop.background} (${bgCount})` },
               ] as const
             ).map((tab) => {
               const active = filter === tab.id;
@@ -1172,9 +1244,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           </div>
 
           <p className="text-xs text-slate-400">
-            {act3Completed
-              ? 'Act III complete · All Sovereign skins unlocked for sale'
-              : 'Complete Act III to unlock Sovereign skins for sale'}
+            {act3Completed ? t.shop.act3UnlockedMsg : t.shop.act3LockedMsg}
           </p>
         </div>
 
@@ -1219,18 +1289,18 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       </h3>
                       <span className="font-mono tabular-nums text-xs text-amber-300 shrink-0">
                         {owned
-                          ? 'Owned'
+                          ? t.shop.owned
                           : !unlockedForSale
-                            ? 'Locked'
-                            : `${skin.priceLumens.toLocaleString()} Lumens`}
+                            ? t.common.locked
+                            : `${skin.priceLumens.toLocaleString(languageInfo.bcp47)} ${t.common.lumens}`}
                       </span>
                     </div>
 
                     <div className="mt-0.5 text-[11px] text-slate-400 flex items-center gap-1.5">
                       <span>
                         {skin.category === 'dot'
-                          ? 'Dot Skin'
-                          : 'Background Skin'}
+                          ? t.shop.dotSkin
+                          : t.shop.bgSkin}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span
@@ -1263,7 +1333,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         : 'border-white/15 text-slate-200 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {isPreviewing ? `Previewing (${previewRemainingSec}s)` : 'Preview'}
+                    {isPreviewing
+                      ? `${t.shop.previewing} (${previewRemainingSec}s)`
+                      : t.shop.preview}
                   </button>
 
                   {owned ? (
@@ -1279,7 +1351,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           : 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
                       }`}
                     >
-                      {equipped ? 'Equipped · Unequip' : 'Equip Skin'}
+                      {equipped ? t.shop.equippedUnequip : t.shop.equipSkin}
                     </button>
                   ) : !unlockedForSale ? (
                     <button
@@ -1288,7 +1360,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       className="flex-1 py-2 px-4 rounded-lg text-xs font-semibold bg-white/5 text-slate-400 border border-white/10 cursor-not-allowed whitespace-nowrap inline-flex items-center justify-center gap-1.5"
                     >
                       <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Complete Act III</span>
+                      <span>{t.shop.completeAct3}</span>
                     </button>
                   ) : (
                     <button
@@ -1305,8 +1377,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       }`}
                     >
                       {canAfford
-                        ? `Buy · ${skin.priceLumens.toLocaleString()} Lumens`
-                        : `Need ${deficit.toLocaleString()} more`}
+                        ? `${t.shop.buy} · ${skin.priceLumens.toLocaleString(languageInfo.bcp47)} ${t.common.lumens}`
+                        : `${t.shop.needMorePrefix} ${deficit.toLocaleString(languageInfo.bcp47)} ${t.shop.needMoreSuffix}`.trim()}
                     </button>
                   )}
                 </div>
@@ -1318,11 +1390,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         {/* Footer guidance */}
         <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
           <span>
-            Each Lumen crystal collected in 2D levels adds +100 Lumens to your
-            shop balance and pushes back the fog of war.
+            +100 {t.common.lumens}
           </span>
           <span className="font-mono tabular-nums text-slate-300">
-            Owned {ownedSkins.length}/{SHOP_SKINS.length}
+            {t.shop.owned} {ownedSkins.length}/{SHOP_SKINS.length}
           </span>
         </div>
           </>
@@ -1332,23 +1403,22 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             <div className="mt-4 py-4 border-y border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="text-xs space-y-1">
                 <div className="font-semibold text-white">
-                  Power-Up Satchel ·{' '}
+                  {t.shop.powerUpSatchel} ·{' '}
                   <span className="font-mono tabular-nums text-amber-300">
-                    {totalPowerUpCharges} {totalPowerUpCharges === 1 ? 'Charge' : 'Charges'}
+                    {totalPowerUpCharges}{' '}
+                    {totalPowerUpCharges === 1 ? t.shop.charge : t.shop.charges}
                   </span>
                 </div>
                 <div className="text-slate-300">
-                  Armed on Stage Start:{' '}
+                  {t.shop.armedOnStart}:{' '}
                   <span
                     className="font-medium"
                     style={{ color: armedPowerUpDef?.color ?? '#CBD5E1' }}
                   >
-                    {armedPowerUpDef ? armedPowerUpDef.name : 'None'}
+                    {armedPowerUpDef
+                      ? (t.hud.powerUps[armedPowerUpDef.id]?.name ?? armedPowerUpDef.name)
+                      : t.shop.none}
                   </span>
-                  {armedPowerUpDef &&
-                    getPowerUpInventoryCount(powerUpInventory, armedPowerUpDef.id) === 0 && (
-                      <span className="text-slate-400"> (buy a charge to auto-trigger)</span>
-                    )}
                 </div>
               </div>
 
@@ -1358,7 +1428,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   onClick={() => onEquipStartingPowerUp(null)}
                   className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Clear Starting Loadout
+                  {t.shop.clearStartingLoadout}
                 </button>
               )}
             </div>
@@ -1373,6 +1443,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 const isArmed = equippedStartingPowerUp === pu.id;
                 const canAfford = lumenBalance >= pu.priceLumens;
                 const deficit = Math.max(0, pu.priceLumens - lumenBalance);
+                const localizedName = t.hud.powerUps[pu.id]?.name ?? pu.name;
 
                 return (
                   <div
@@ -1391,26 +1462,28 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-sm font-semibold text-white truncate">
-                            {pu.name}
+                            {localizedName}
                           </h3>
                           <span className="font-mono tabular-nums text-xs text-amber-300 shrink-0">
                             {charges > 0
-                              ? `Charges: ${charges}`
-                              : `${pu.priceLumens.toLocaleString()} Lumens`}
+                              ? `${t.shop.charges}: ${charges}`
+                              : `${pu.priceLumens.toLocaleString(languageInfo.bcp47)} ${t.common.lumens}`}
                           </span>
                         </div>
 
                         <div className="mt-0.5 text-[11px] text-slate-400 flex items-center gap-1.5">
                           <span>
                             {pu.durationSeconds > 0
-                              ? `Duration ${pu.durationSeconds}s`
-                              : 'Instant Cast'}
+                              ? `${t.shop.durationLabel} ${pu.durationSeconds}s`
+                              : t.shop.instantCast}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span>Hotkey [{pu.hotkey}]</span>
+                          <span>
+                            {t.shop.hotkeyLabel} [{pu.hotkey}]
+                          </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">
-                            {pu.priceLumens.toLocaleString()} Lumens
+                            {pu.priceLumens.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
                           </span>
                         </div>
 
@@ -1432,8 +1505,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         }`}
                       >
                         {canAfford
-                          ? `Buy +1 · ${pu.priceLumens.toLocaleString()} Lumens`
-                          : `Need ${deficit.toLocaleString()} more`}
+                          ? `${t.shop.buy} +1 · ${pu.priceLumens.toLocaleString(languageInfo.bcp47)} ${t.common.lumens}`
+                          : `${t.shop.needMorePrefix} ${deficit.toLocaleString(languageInfo.bcp47)} ${t.shop.needMoreSuffix}`.trim()}
                       </button>
 
                       {charges > 0 && onEquipStartingPowerUp && (
@@ -1448,7 +1521,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               : 'border-white/15 text-slate-200 hover:text-white hover:bg-white/10'
                           }`}
                         >
-                          {isArmed ? 'Armed' : 'Arm Start'}
+                          {isArmed ? t.shop.armed : t.shop.armStart}
                         </button>
                       )}
 
@@ -1461,7 +1534,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           }}
                           className="px-3 py-2 rounded-lg text-xs font-semibold bg-sky-400/20 border border-sky-400/50 text-sky-200 hover:bg-sky-400/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          Use Now
+                          {t.shop.useNow}
                         </button>
                       )}
                     </div>
@@ -1472,12 +1545,9 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
             {/* Footer guidance */}
             <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-              <span>
-                Purchased charges stay in your satchel across chapters. Arm one
-                to auto-trigger at stage start or press keys 1–8 mid-run.
-              </span>
+              <span>{t.shop.powerUpSatchel} · 1–8</span>
               <span className="font-mono tabular-nums text-slate-300">
-                Satchel {totalPowerUpCharges}
+                {t.shop.satchel} {totalPowerUpCharges}
               </span>
             </div>
           </>

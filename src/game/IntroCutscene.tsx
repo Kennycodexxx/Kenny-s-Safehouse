@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
+import { useTranslation } from './i18n';
 import { INTRO_BEATS } from './story';
 
 interface IntroCutsceneProps {
@@ -61,6 +62,7 @@ function easeInOutCubic(t: number): number {
 }
 
 export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ onComplete }) => {
+  const { t } = useTranslation();
   const [beatIdx, setBeatIdx] = useState(0);
   const beatIdxRef = useRef(0);
   beatIdxRef.current = beatIdx;
@@ -69,6 +71,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ onComplete }) => {
   const beatStartRef = useRef<number>(performance.now());
 
   const currentBeat = INTRO_BEATS[beatIdx];
+  const localizedBeat = t.cutscenes.introBeats[currentBeat.id];
   const isFinalBeat = beatIdx >= INTRO_BEATS.length - 1;
 
   const handleAdvance = useCallback(() => {
@@ -710,15 +713,15 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ onComplete }) => {
       {/* Header Pill-free Controls */}
       <div className="fixed top-[max(0.85rem,env(safe-area-inset-top))] inset-x-3 sm:inset-x-5 z-20 flex items-center justify-between gap-3">
         <div className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#0D1321]/85 border border-white/15 text-[11px] sm:text-xs font-medium text-amber-300 truncate min-w-0">
-          Prologue · {currentBeat.stageNote || 'Flat Town'}
+          {t.cutscenes.prologue} · {localizedBeat?.stageNote || currentBeat.stageNote || 'Flat Town'}
         </div>
         <button
           type="button"
           onClick={onComplete}
           className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#0D1321]/85 hover:bg-slate-900 border border-white/15 text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <span className="sm:hidden">Skip</span>
-          <span className="hidden sm:inline">Skip Intro (Esc)</span>
+          <span className="sm:hidden">{t.cutscenes.skip}</span>
+          <span className="hidden sm:inline">{t.cutscenes.skipIntro}</span>
         </button>
       </div>
 
@@ -734,7 +737,7 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ onComplete }) => {
                   : 'text-slate-400 uppercase tracking-[0.16em]'
             }`}
           >
-            {currentBeat.speaker}
+            {localizedBeat?.speaker ?? currentBeat.speaker}
           </span>
           <span className="font-mono tabular-nums text-slate-400">
             {beatIdx + 1} / {INTRO_BEATS.length}
@@ -742,20 +745,20 @@ export const IntroCutscene: React.FC<IntroCutsceneProps> = ({ onComplete }) => {
         </div>
 
         <p className="text-sm sm:text-base text-slate-100 leading-relaxed min-h-[3.25rem]">
-          {currentBeat.line}
+          {localizedBeat?.line ?? currentBeat.line}
         </p>
 
         <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] sm:text-xs text-slate-400">
-            <span className="sm:hidden">Tap Continue to advance</span>
-            <span className="hidden sm:inline">Press Space / Enter to continue</span>
+            <span className="sm:hidden">{t.cutscenes.tapToAdvance}</span>
+            <span className="hidden sm:inline">{t.cutscenes.pressToContinue}</span>
           </span>
           <button
             type="button"
             onClick={handleAdvance}
             className="px-4 sm:px-5 py-2 min-h-[40px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isFinalBeat ? 'Hop Into the Pulsing Circle' : 'Continue'}
+            {isFinalBeat ? t.cutscenes.hopIntoCircle : t.common.continueLabel}
           </button>
         </div>
       </div>

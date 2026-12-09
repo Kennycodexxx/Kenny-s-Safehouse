@@ -4,6 +4,7 @@ import {
   createDistortion4DController,
   type Distortion4DController,
 } from './distortion4DShader';
+import { useTranslation } from './i18n';
 import { MONARCH_FINALE_BEATS } from './story';
 
 interface MonarchFinaleCutsceneProps {
@@ -130,6 +131,7 @@ function project4Dto2D(
 export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
   onComplete,
 }) => {
+  const { t } = useTranslation();
   const [beatIdx, setBeatIdx] = useState(0);
   const beatIdxRef = useRef(0);
   beatIdxRef.current = beatIdx;
@@ -146,6 +148,7 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
   });
 
   const currentBeat = MONARCH_FINALE_BEATS[beatIdx];
+  const localizedBeat = t.cutscenes.finaleBeats[currentBeat.id];
   const isFinalBeat = beatIdx >= MONARCH_FINALE_BEATS.length - 1;
 
   const handleAdvance = useCallback(() => {
@@ -561,15 +564,15 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
       {/* Top Controls */}
       <div className="fixed top-[max(0.85rem,env(safe-area-inset-top))] inset-x-3 sm:inset-x-6 z-20 flex items-center justify-between gap-3">
         <div className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#0D1321]/85 border border-fuchsia-400/25 text-[11px] sm:text-xs font-medium text-fuchsia-200 truncate min-w-0">
-          Act III Epilogue · {currentBeat.stageNote || 'Sovereign Hyperplane'}
+          {t.cutscenes.epilogue} · {localizedBeat?.stageNote || currentBeat.stageNote || 'Sovereign Hyperplane'}
         </div>
         <button
           type="button"
           onClick={onComplete}
           className="px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#0D1321]/85 hover:bg-slate-900 border border-white/15 text-[11px] sm:text-xs font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <span className="sm:hidden">Skip</span>
-          <span className="hidden sm:inline">Skip Epilogue (Esc)</span>
+          <span className="sm:hidden">{t.cutscenes.skip}</span>
+          <span className="hidden sm:inline">{t.cutscenes.skipEpilogue}</span>
         </button>
       </div>
 
@@ -577,7 +580,7 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
       <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 left-1/2 -translate-x-1/2 z-20 w-[min(680px,92vw)] rounded-2xl bg-[#0D1321]/95 border border-fuchsia-400/35 p-4 sm:p-6 shadow-2xl">
         <div className="flex items-center justify-between gap-4 text-xs mb-2">
           <span className={`font-semibold tracking-wide ${speakerColorClass}`}>
-            {currentBeat.speaker}
+            {localizedBeat?.speaker ?? currentBeat.speaker}
           </span>
           <span className="font-mono tabular-nums text-slate-400">
             {beatIdx + 1} / {MONARCH_FINALE_BEATS.length}
@@ -585,14 +588,14 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
         </div>
 
         <p className="text-sm sm:text-base text-slate-100 leading-relaxed min-h-[3.25rem]">
-          {currentBeat.line}
+          {localizedBeat?.line ?? currentBeat.line}
         </p>
 
         <div className="mt-4 sm:mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] sm:text-xs text-slate-400">
-            <span className="sm:hidden">Drag sky to tilt 4D axis</span>
+            <span className="sm:hidden">{t.cutscenes.dragSkyMobile}</span>
             <span className="hidden sm:inline">
-              Press Space / Enter · Drag sky to tilt 4D axis
+              {t.cutscenes.dragSkyDesktop}
             </span>
           </span>
           <button
@@ -600,7 +603,7 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
             onClick={handleAdvance}
             className="px-4 sm:px-5 py-2 min-h-[40px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isFinalBeat ? 'Ascend as Sovereign' : 'Continue'}
+            {isFinalBeat ? t.cutscenes.ascendAsSovereign : t.common.continueLabel}
           </button>
         </div>
       </div>

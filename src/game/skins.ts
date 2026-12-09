@@ -12,7 +12,8 @@ export type PremiumBgStyle =
   | 'aurora'
   | 'celestial_orrery'
   | 'lotus_nebula'
-  | 'prismatic_storm';
+  | 'prismatic_storm'
+  | 'winter_festival';
 
 export interface PremiumBgEffectDef {
   style: PremiumBgStyle;
@@ -45,6 +46,7 @@ export interface DotSkinPalette {
   isDarkCore?: boolean;
   darkCoreHighlight?: string;
   darkCoreEdge?: string;
+  holidayMotif?: 'solstice_crown';
   sovereignAura?: SovereignAuraPalette;
 }
 
@@ -502,6 +504,36 @@ export const SHOP_SKINS: ShopSkinDef[] = [
       },
     },
   },
+  {
+    id: 'dot_sovereign_yuletide',
+    name: 'Yuletide Sovereign',
+    category: 'dot',
+    priceLumens: SOVEREIGN_SKIN_PRICE_LUMENS,
+    tierLabel: 'Sovereign Festive',
+    hasSovereignAura: true,
+    requiresAct3Complete: true,
+    description:
+      'Snow-white, champagne-gold, and ruby-crimson mantle rimmed in burnished gold with intersecting frost-cyan and gold Hyper-Rings.',
+    previewSwatches: ['#FEF3C7', '#E11D48', '#67E8F9'],
+    dotPalette: {
+      dotColor: '#FDE68A',
+      dotEyeColor: '#1E1B4B',
+      dotGlow: 'rgba(251, 191, 36, 0.62)',
+      auraRgb: '253, 224, 71',
+      trailInkColor: '#D97706',
+      trailRimColor: '#67E8F9',
+      emissiveHex: 0xf43f5e,
+      bodyHex: 0xfef3c7,
+      eyeHex: 0x1e1b4b,
+      holidayMotif: 'solstice_crown',
+      sovereignAura: {
+        coreRgb: [1.0, 0.98, 0.92],
+        midRgb: [0.95, 0.24, 0.36],
+        rimRgb: [0.404, 0.91, 0.976],
+        particleColors: ['#FDE047', '#67E8F9', '#FB7185', '#34D399'],
+      },
+    },
+  },
 
   // === 8 BACKGROUND SKINS ===
   {
@@ -680,6 +712,29 @@ export const SHOP_SKINS: ShopSkinDef[] = [
       skyHex: 0xf5efe0,
     },
   },
+  {
+    id: 'bg_winter_pine',
+    name: 'Evergreen Hearth',
+    category: 'background',
+    priceLumens: SKIN_PRICE_LUMENS,
+    tierLabel: 'Winter Festival',
+    description:
+      'Deep snowy-pine midnight sky etched with frost-mint drafting lines, cranberry accents, and warm hearthstone ledges.',
+    previewSwatches: ['#071915', '#13332B', '#FB7185'],
+    bgPalette: {
+      bgTop: '#071915',
+      bgBottom: '#13332B',
+      gridColor: 'rgba(167, 243, 208, 0.11)',
+      inkPrimary: '#F0FDF4',
+      inkSecondary: '#BBF7D0',
+      accent: '#FB7185',
+      platformFill: '#0D261F',
+      platformStroke: '#34D399',
+      fogColorRgb: '5, 20, 16',
+      isLightBg: false,
+      skyHex: 0x071915,
+    },
+  },
 
   // === 4 EXQUISITE PREMIUM BACKGROUND SKINS (4,000 LUMENS) ===
   {
@@ -811,6 +866,39 @@ export const SHOP_SKINS: ShopSkinDef[] = [
         landingRingHex: 0xe879f9,
         landingSparkHex: 0x22d3ee,
         effectBadgeLabel: 'Prism Wave',
+      },
+    },
+  },
+  {
+    id: 'bg_exquisite_winter_festival',
+    name: 'Winter Solstice Eve',
+    category: 'background',
+    priceLumens: PREMIUM_BG_SKIN_PRICE_LUMENS,
+    tierLabel: 'Exquisite Vista · Landing FX',
+    description:
+      'Drifting snowflakes and warm twinkling holiday garlands glow across a frosted sapphire night. Landing bursts icy star-crystals and festive amber-rose ripples.',
+    previewSwatches: ['#070F24', '#67E8F9', '#F43F5E'],
+    bgPalette: {
+      bgTop: '#070F24',
+      bgBottom: '#13264A',
+      gridColor: 'rgba(186, 230, 253, 0.11)',
+      inkPrimary: '#F8FAFC',
+      inkSecondary: '#BAE6FD',
+      accent: '#FDE047',
+      platformFill: '#0E1D3B',
+      platformStroke: '#67E8F9',
+      fogColorRgb: '7, 15, 36',
+      isLightBg: false,
+      skyHex: 0x070f24,
+      premiumFx: {
+        style: 'winter_festival',
+        ambientColors: ['#E0F2FE', '#FDE047', '#FB7185'],
+        landingColors: ['#E0F2FE', '#FDE047', '#FB7185'],
+        landingRingColor: '#67E8F9',
+        landingGlowRgba: 'rgba(103, 232, 249, 0.48)',
+        landingRingHex: 0x67e8f9,
+        landingSparkHex: 0xfde047,
+        effectBadgeLabel: 'Snowflake Burst',
       },
     },
   },

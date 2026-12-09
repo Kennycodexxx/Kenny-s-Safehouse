@@ -16,6 +16,7 @@ import {
   type ControlProfile,
 } from './controlsConfig';
 import { InkBlob } from './InkBlob';
+import { useTranslation } from './i18n';
 import {
   createDistortion4DController,
   type Distortion4DController,
@@ -98,6 +99,7 @@ interface Canvas2DGameProps {
   controlProfile?: ControlProfile;
   replayData?: ChapterReplayData | null;
   replayRank?: number | null;
+  embedded?: boolean;
   onCloseReplay?: () => void;
   onActivateInventoryPowerUp?: (kind: PowerUpKind) => void;
   onToggleHint?: () => void;
@@ -456,6 +458,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   controlProfile,
   replayData = null,
   replayRank = null,
+  embedded = false,
   onCloseReplay,
   onActivateInventoryPowerUp,
   onToggleHint,
@@ -470,6 +473,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   onCompleteChapter,
   onElapsedTick,
 }) => {
+  const { t } = useTranslation();
   const shaderCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const shaderBgRef = useRef<InkShaderBackgroundController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -7807,6 +7811,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             bodyGrad.addColorStop(0, dotSkin?.darkCoreHighlight ?? '#5B54D6');
             bodyGrad.addColorStop(0.55, themeNow.dotColor);
             bodyGrad.addColorStop(1, dotSkin?.darkCoreEdge ?? '#1E1B4B');
+          } else if (dotSkin?.holidayMotif === 'solstice_crown') {
+            bodyGrad.addColorStop(0, '#FFFFFF');
+            bodyGrad.addColorStop(0.5, '#FEF3C7');
+            bodyGrad.addColorStop(1, '#E11D48');
           } else {
             bodyGrad.addColorStop(0, '#FFFFFF');
             bodyGrad.addColorStop(0.52, themeNow.dotColor);
@@ -7818,10 +7826,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.fill();
 
           // Crisp contrasting outer Sovereign rim so Dot's silhouette stays razor-sharp
+          const isFestiveCrown = dotSkin?.holidayMotif === 'solstice_crown';
           ctx.strokeStyle = isDarkSovereignCore
             ? (dotSkin?.trailRimColor ?? '#FDE047')
-            : (dotSkin?.trailInkColor ?? '#1E1B4B');
-          ctx.lineWidth = isDarkSovereignCore ? 1.75 : 1.5;
+            : isFestiveCrown
+              ? '#FDE047'
+              : (dotSkin?.trailInkColor ?? '#1E1B4B');
+          ctx.lineWidth = isDarkSovereignCore || isFestiveCrown ? 1.75 : 1.5;
           ctx.beginPath();
           ctx.arc(0, 0, DOT_RADIUS - 0.5, 0, Math.PI * 2);
           ctx.stroke();
@@ -8221,7 +8232,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       {/* Boss Arena Seals & HP Bar */}
       {!isReplayMode && bossHud && (
-        <div className="pointer-events-none fixed top-[3.75rem] left-1/2 -translate-x-1/2 z-20 w-[min(420px,88vw)] px-4 py-2 rounded-xl bg-slate-950/90 border border-rose-400/40 shadow-xl">
+        <div
+          className={`pointer-events-none ${
+            embedded ? 'absolute top-12' : 'fixed top-[3.75rem]'
+          } left-1/2 -translate-x-1/2 z-20 w-[min(420px,88%)] px-4 py-2 rounded-xl bg-slate-950/90 border border-rose-400/40 shadow-xl`}
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-white truncate">
               {bossHud.name}
@@ -8278,12 +8293,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           description={chapter.atmosphere}
           accentColor={activeTheme.accent}
           isLightBg={activeTheme.isLightBg}
+          embedded={embedded}
         />
       )}
 
       {/* NPC Proximity Talk Prompt (Desktop centered banner; Mobile uses the dedicated Talk thumb button) */}
       {!isReplayMode && nearbyNpc && !activeDialogue && (
-        <div className="hidden md:block fixed bottom-24 left-1/2 -translate-x-1/2 z-20">
+        <div
+          className={`hidden md:block ${
+            embedded ? 'absolute bottom-14' : 'fixed bottom-24'
+          } left-1/2 -translate-x-1/2 z-20`}
+        >
           <button
             type="button"
             onClick={() => openNpcDialogue(nearbyNpc)}
@@ -8296,7 +8316,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       {/* Interactive NPC Dialogue Modal */}
       {!isReplayMode && activeDialogue && (
-        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] md:bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(620px,92vw)] rounded-2xl bg-[#0D1321]/95 border border-white/15 p-4 sm:p-5 shadow-2xl">
+        <div
+          className={`${
+            embedded
+              ? 'absolute bottom-4 w-[min(620px,92%)]'
+              : 'fixed bottom-[max(1rem,env(safe-area-inset-bottom))] md:bottom-20 w-[min(620px,92vw)]'
+          } left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-[#0D1321]/95 border border-white/15 p-4 sm:p-5 shadow-2xl`}
+        >
           <div className="flex items-center justify-between text-xs mb-2 gap-2">
             <span className="font-semibold text-amber-300 truncate">
               {activeDialogue.npc.lines[activeDialogue.lineIndex].speaker} ·{' '}
@@ -8319,11 +8345,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             >
               {activeDialogue.lineIndex + 1 < activeDialogue.npc.lines.length ? (
                 <>
-                  <span className="sm:hidden">Continue</span>
-                  <span className="hidden sm:inline">Continue (Space / F)</span>
+                  <span className="sm:hidden">{t.common.continueLabel}</span>
+                  <span className="hidden sm:inline">{t.common.continueLabel} (Space / F)</span>
                 </>
               ) : (
-                'Close'
+                t.common.close
               )}
             </button>
           </div>
@@ -8332,7 +8358,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       {/* Lore Beacon Story Caption */}
       {!isReplayMode && activeLore && !activeDialogue && (
-        <div className="pointer-events-none fixed bottom-40 md:bottom-16 left-1/2 -translate-x-1/2 z-20 w-[min(600px,92vw)] px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-slate-950/88 border border-white/15 text-center shadow-xl">
+        <div
+          className={`pointer-events-none ${
+            embedded
+              ? 'absolute bottom-14 w-[min(600px,92%)]'
+              : 'fixed bottom-40 md:bottom-16 w-[min(600px,92vw)]'
+          } left-1/2 -translate-x-1/2 z-20 px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl bg-slate-950/88 border border-white/15 text-center shadow-xl`}
+        >
           <p className="text-xs sm:text-sm md:text-base text-slate-100 leading-relaxed">
             {activeLore}
           </p>
@@ -8346,12 +8378,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         (chapter.anomalyPortals?.length ?? 0) > 0) && (() => {
         const gLabel =
           gravityQuadHud === 0
-            ? 'Floor · 0°'
+            ? t.hud.gravityFloor
             : gravityQuadHud === 1
-              ? 'Left Wall · 90°'
+              ? t.hud.gravityLeftWall
               : gravityQuadHud === 2
-                ? 'Ceiling · 180°'
-                : 'Right Wall · 270°';
+                ? t.hud.gravityCeiling
+                : t.hud.gravityRightWall;
         const arrowDeg =
           gravityQuadHud === 0
             ? 0
@@ -8371,11 +8403,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         return (
           <div
             aria-label={`Gravity orientation: ${gLabel}`}
-            className={`pointer-events-none fixed ${
-              bossHud
-                ? 'top-[7.4rem] sm:top-[4.15rem]'
-                : 'top-[max(4.15rem,calc(env(safe-area-inset-top)+3.5rem))]'
-            } right-3 sm:right-5 z-20 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border shadow-md whitespace-nowrap transition-colors ${
+            className={`pointer-events-none ${
+              embedded
+                ? `absolute ${bossHud ? 'top-24' : 'top-12'} right-3`
+                : `fixed ${
+                    bossHud
+                      ? 'top-[7.4rem] sm:top-[4.15rem]'
+                      : 'top-[max(4.15rem,calc(env(safe-area-inset-top)+3.5rem))]'
+                  } right-3 sm:right-5`
+            } z-20 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border shadow-md whitespace-nowrap transition-colors ${
               activeTheme.isLightBg
                 ? 'bg-slate-950/90 text-slate-100 border-rose-500/40'
                 : 'bg-slate-950/85 text-slate-100 border-white/15'
@@ -8415,26 +8451,28 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       {/* Bottom Controls Legend (Desktop) */}
       {!isReplayMode && (
         <div
-          className={`pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-10 hidden md:flex items-center gap-3.5 px-4 py-1.5 rounded-lg text-xs whitespace-nowrap ${
+          className={`pointer-events-none ${
+            embedded ? 'absolute bottom-3' : 'fixed bottom-4'
+          } left-1/2 -translate-x-1/2 z-10 hidden md:flex items-center gap-3.5 px-4 py-1.5 rounded-lg text-xs whitespace-nowrap ${
             activeTheme.isLightBg
               ? 'bg-slate-900/10 text-slate-800'
               : 'bg-black/40 text-slate-300 border border-white/10'
           }`}
         >
           <span>
-            Move: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
+            {t.hud.legendMove}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveLeft, 1)} /{' '}
             {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.moveRight, 1)}
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Jump / 2× Jump: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 2)}
+            {t.hud.legendJump}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.jump, 2)}
           </span>
           {chapter.abilities.phaseShift && (
             <>
               <span aria-hidden="true">·</span>
               <span>
-                Phase: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.phase, 2)} (
-                {phasePlaneB ? 'Copper' : 'Cobalt'})
+                {t.hud.legendPhase}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.phase, 2)} (
+                {phasePlaneB ? t.hud.copper : t.hud.cobalt})
               </span>
             </>
           )}
@@ -8442,12 +8480,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             <>
               <span aria-hidden="true">·</span>
               <span>
-                Echo: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.echo, 2)} (
+                {t.hud.legendEcho}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.echo, 2)} (
                 {echoStateHud === 'active'
-                  ? 'Active'
+                  ? t.hud.active
                   : echoStateHud === 'cooldown'
-                    ? 'Wait'
-                    : 'Ready'}
+                    ? t.hud.wait
+                    : t.hud.ready}
                 )
               </span>
             </>
@@ -8456,7 +8494,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             <>
               <span aria-hidden="true">·</span>
               <span>
-                Ink Ledge: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.inkCast, 2)} ({inkCastChargesHud}/2)
+                {t.hud.legendInkLedge}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.inkCast, 2)} ({inkCastChargesHud}/2)
               </span>
             </>
           )}
@@ -8478,7 +8516,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                         : 'text-amber-400'
                 }`}
               >
-                Gravity:{' '}
+                {t.hud.legendGravity}:{' '}
                 {gravityQuadHud === 0
                   ? '0°'
                   : gravityQuadHud === 1
@@ -8490,13 +8528,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             </>
           )}
           <span aria-hidden="true">·</span>
-          <span>Talk: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.interact, 1)}</span>
+          <span>{t.hud.legendTalk}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.interact, 1)}</span>
           <span aria-hidden="true">·</span>
-          <span>Retry: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.retry, 1)}</span>
+          <span>{t.hud.legendRetry}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.retry, 1)}</span>
           {hintAvailable && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Hint: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.hint, 1)}</span>
+              <span>{t.hud.legendHint}: {formatKeyBindingsSummary(effectiveControlProfile.keyBindings.hint, 1)}</span>
             </>
           )}
         </div>
@@ -8509,7 +8547,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ) && (
         <div
           aria-label="Power-Up Satchel"
-          className="fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] left-3 max-w-[calc(100vw-7.5rem)] md:bottom-4 md:left-4 md:max-w-none z-20 flex flex-wrap items-center gap-1.5"
+          className={`${
+            embedded
+              ? 'absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)]'
+              : 'fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] left-3 max-w-[calc(100vw-7.5rem)] md:bottom-4 md:left-4 md:max-w-none'
+          } z-20 flex flex-wrap items-center gap-1.5`}
         >
           {SHOP_POWERUPS.map((pu) => {
             const count = getPowerUpInventoryCount(powerUpInventory, pu.id);
@@ -8556,8 +8598,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           <div
             className={`${
               effectiveControlProfile.visibilityMode === 'always'
-                ? 'fixed'
-                : 'md:hidden fixed'
+                ? embedded
+                  ? 'absolute'
+                  : 'fixed'
+                : embedded
+                  ? 'md:hidden absolute'
+                  : 'md:hidden fixed'
             } inset-0 z-20 pointer-events-none select-none`}
           >
             {/* 1. Movement Control (Sliding Rocker or Split Tap Buttons) */}

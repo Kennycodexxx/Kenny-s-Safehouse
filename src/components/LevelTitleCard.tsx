@@ -10,6 +10,8 @@ interface LevelTitleCardProps {
   isLightBg?: boolean;
   /** Visible hold duration in ms before exit transition (default 2800ms) */
   durationMs?: number;
+  /** Scope positioning to parent container instead of viewport fixed */
+  embedded?: boolean;
 }
 
 export const LevelTitleCard: React.FC<LevelTitleCardProps> = ({
@@ -20,6 +22,7 @@ export const LevelTitleCard: React.FC<LevelTitleCardProps> = ({
   accentColor = '#F59E0B',
   isLightBg = false,
   durationMs = 2800,
+  embedded = false,
 }) => {
   const [phase, setPhase] = useState<'enter' | 'exit' | 'hidden'>('enter');
 
@@ -44,7 +47,11 @@ export const LevelTitleCard: React.FC<LevelTitleCardProps> = ({
     <div
       key={triggerKey}
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-[max(3.85rem,calc(env(safe-area-inset-top)+3.25rem))] sm:top-16 z-20 flex justify-center px-3 sm:px-4"
+      className={`pointer-events-none ${
+        embedded
+          ? 'absolute inset-x-0 top-12'
+          : 'fixed inset-x-0 top-[max(3.85rem,calc(env(safe-area-inset-top)+3.25rem))] sm:top-16'
+      } z-20 flex justify-center px-3 sm:px-4`}
     >
       <div
         className={`w-[min(340px,86vw)] sm:w-[min(390px,84vw)] rounded-xl border px-3.5 py-2 sm:px-4 sm:py-2.5 text-center ${

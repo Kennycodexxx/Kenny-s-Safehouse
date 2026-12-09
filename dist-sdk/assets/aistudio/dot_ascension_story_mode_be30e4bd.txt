@@ -1,0 +1,46 @@
+Dot Ascension.
+This game is about a curious 2d element named Dot from flat town, who seeks enlightenment moving from his flat 2d dimension into dimensions above his understanding while being guided by a certain entity whom he calls “The Creator”. 
+On his journey to enlightenment Dot faces trials that are normally beyond his comprehension but with the help of “The Creator” and his gimmicks he is able to navigate and finally meets the creator. 
+Here is a twist, after he meets the creator, he realises that there is another dimension higher than the 3d dimension in which dot and even the creator couldn’t comprehend.
+Dot is now given a new mission, which is to find out what is beyond the 3d dimension.      
+Dot Ascension contains 12 levels before he finally meets the creator, 15 new levels after he meet the creator and then 20 levels after he meets the 4d Monarch.
+
+Intro.
+The game begins with dot exiting in his square (Home) in flat town, When he hears a voice of someone whom he couldn’t see (The creator). 
+
+Conversation:
+The Creator: Hello Dot?
+Dot: Dot?....Who is there?
+(Mid conversation Dot realises a pulsing circle)
+The Creator: Yes dot, or do you have a name?
+Dot: No, I don’t have a name....What’s a name?
+Dot: Who am I Speaking to?
+The Creator: You can call me....
+Dot: What?
+(The pulsing circle begins to move towards him)
+Dot freaks out and tries to run out of his box but the circle catches up with him and he his pulled out of flat land into the 3d dimension for a moment, he could see the creator but he didn’t understand what he perceived and then he was back to flat town.
+ 
+After that experience Dot becomes curious about what is perceived and began searching for ways to connect with whom he has now called The Creator. Until he comes across the pulsing circle again. 
+The Creator: Come forth for that which you seek is beyond you dimension
+And Dot hoop into the Pulsing Circle 
+So Dot’s journey begins..... 
+
+Points and ideas to note:
+As Dot progresses the levels in the game gets harder and more complex 
+Dot earns points which translates to Enlightenment Tokens
+Dot can collect boosters for high jumps and accelerated speeds
+
+PC Controls:
+2D planes: 
+Forward = Right arrow
+Backward = Left arrow
+Jump = Up arrow/Space
+Dash = Shift
+Phase = Ctrl
+
+3D Planes:  
+Forward = Up arrow
+Backward = Down arrow
+Jump = Space
+Dash = Shift
+Phase = Ctrl

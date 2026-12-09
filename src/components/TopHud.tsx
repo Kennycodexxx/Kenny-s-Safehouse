@@ -4,6 +4,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useTranslation } from '../game/i18n';
 import type { ActivePowerUpState, LevelProgressState } from '../game/types';
 
 interface TopHudProps {
@@ -48,6 +49,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   onToggleMute,
   onTogglePause,
 }) => {
+  const { t } = useTranslation();
   const runMins = Math.floor(chapterElapsedSeconds / 60)
     .toString()
     .padStart(2, '0');
@@ -60,15 +62,15 @@ export const TopHud: React.FC<TopHudProps> = ({
 
   return (
     <header
-      className={`fixed top-0 inset-x-0 z-30 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 border-b transition-colors ${
+      className={`fixed top-0 inset-x-0 z-30 flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 border-b backdrop-blur-xl backdrop-saturate-150 transition-colors ${
         isLightBg
-          ? 'bg-[#F6F2E9]/90 border-slate-900/10 text-slate-900'
-          : 'bg-[#080C15]/85 border-white/10 text-slate-100'
+          ? 'bg-[#F6F2E9]/82 border-sky-900/12 text-slate-900'
+          : 'bg-[#071322]/74 border-sky-100/15 text-slate-100 shadow-[inset_0_-1px_0_rgba(186,230,253,0.08)]'
       }`}
     >
       {/* Zone 1: Single-line Brand Title */}
       <div className="font-display text-sm sm:text-base md:text-lg font-semibold tracking-tight whitespace-nowrap shrink-0">
-        Dot Ascension
+        {t.common.appTitle}
       </div>
 
       {/* Zone 2: Focused Live Run Status (Stage, Run Timer, Active Power-Ups) */}
@@ -92,8 +94,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-emerald-500 font-semibold">
-              <span className="sm:hidden">SPD</span>
-              <span className="hidden sm:inline">Velocity Surge</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.speed.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.speed.name}</span>{' '}
               {powerUps.speedRemaining.toFixed(1)}s
             </span>
           </>
@@ -102,8 +104,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-sky-400 font-semibold">
-              <span className="sm:hidden">AEG</span>
-              <span className="hidden sm:inline">Aegis Ward</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.invincible.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.invincible.name}</span>{' '}
               {powerUps.invincibleRemaining.toFixed(1)}s
             </span>
           </>
@@ -112,8 +114,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-amber-400 font-semibold">
-              <span className="sm:hidden">MAG</span>
-              <span className="hidden sm:inline">Lumen Magnet</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.magnet.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.magnet.name}</span>{' '}
               {powerUps.magnetRemaining.toFixed(1)}s
             </span>
           </>
@@ -122,8 +124,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-yellow-300 font-semibold">
-              <span className="sm:hidden">FLR</span>
-              <span className="hidden sm:inline">Radiant Flare</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.beacon.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.beacon.name}</span>{' '}
               {powerUps.beaconRemaining.toFixed(1)}s
             </span>
           </>
@@ -132,8 +134,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-violet-400 font-semibold">
-              <span className="sm:hidden">FTH</span>
-              <span className="hidden sm:inline">Feather Drift</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.feather.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.feather.name}</span>{' '}
               {powerUps.featherRemaining.toFixed(1)}s
             </span>
           </>
@@ -142,8 +144,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-cyan-400 font-semibold">
-              <span className="sm:hidden">SHD</span>
-              <span className="hidden sm:inline">Shield</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.shield.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.shield.name}</span>{' '}
               {powerUps.shieldRemaining.toFixed(1)}s
             </span>
           </>
@@ -152,8 +154,8 @@ export const TopHud: React.FC<TopHudProps> = ({
           <>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-indigo-400 font-semibold">
-              <span className="sm:hidden">TIM</span>
-              <span className="hidden sm:inline">Time Dilation</span>{' '}
+              <span className="sm:hidden">{t.hud.powerUps.time_dilation.short}</span>
+              <span className="hidden sm:inline">{t.hud.powerUps.time_dilation.name}</span>{' '}
               {powerUps.timeDilationRemaining.toFixed(1)}s
             </span>
           </>
@@ -167,7 +169,7 @@ export const TopHud: React.FC<TopHudProps> = ({
             type="button"
             onClick={onToggleHint}
             aria-pressed={hintActive}
-            title="Toggle context-aware path hint (H)"
+            title={t.hud.hintTooltip}
             className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 min-h-[36px] text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hintActive
                 ? isLightBg
@@ -179,14 +181,14 @@ export const TopHud: React.FC<TopHudProps> = ({
             }`}
           >
             <Lightbulb className="w-3.5 h-3.5" />
-            <span>Hint</span>
+            <span>{t.common.hint}</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={onToggleMute}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          aria-label={muted ? t.common.unmuteAudio : t.common.muteAudio}
           className={`min-w-[36px] min-h-[36px] p-2 rounded-lg border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
             isLightBg
               ? 'border-slate-900/15 text-slate-800 hover:bg-slate-900/5'
@@ -202,7 +204,7 @@ export const TopHud: React.FC<TopHudProps> = ({
             onClick={onTogglePause}
             className="px-3 min-h-[36px] text-xs font-semibold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {paused ? 'Resume' : 'Pause'}
+            {paused ? t.common.resume : t.common.pause}
           </button>
         )}
       </div>

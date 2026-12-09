@@ -19,6 +19,7 @@ import {
   type PendingPowerUpTrigger,
 } from './game/Canvas2DGame';
 import { DimensionalTransition } from './game/DimensionalTransition';
+import { useTranslation } from './game/i18n';
 import { IntroCutscene } from './game/IntroCutscene';
 import { MonarchFinaleCutscene } from './game/MonarchFinaleCutscene';
 import {
@@ -198,6 +199,7 @@ function loadProgress(): LoadedProgressResult {
 }
 
 export default function App() {
+  const { t } = useTranslation();
   const [initialLoad] = useState<LoadedProgressResult>(() => loadProgress());
   const [progress, setProgress] = useState<JourneyProgress>(
     () => initialLoad.progress,
@@ -1932,7 +1934,7 @@ export default function App() {
   const dailyQuestsCompleted = normalizedDailyQuests.claimedQuestIds.length;
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-[#080C15]">
+    <main className="relative w-full h-full overflow-hidden bg-[#06111F]">
       {screen === 'TITLE' && (
         <TitleScreen
           hasProgress={
@@ -1946,6 +1948,10 @@ export default function App() {
           dailyQuestsCompleted={dailyQuestsCompleted}
           difficulty={progress.difficulty ?? 'normal'}
           controlProfile={activeControlProfile}
+          equippedDotSkin={progress.equippedDotSkin ?? null}
+          equippedBgSkin={progress.equippedBgSkin ?? null}
+          muted={muted}
+          onToggleMute={handleToggleMute}
           onSelectDifficulty={handleSelectDifficulty}
           onStartNew={handleStartNew}
           onContinue={handleContinue}
@@ -1998,17 +2004,17 @@ export default function App() {
           <span className="font-medium text-amber-300 truncate min-w-0">
             <span className="sm:hidden">
               {recordBanner.isNewBest
-                ? 'New Best'
+                ? t.toasts.newBest
                 : recordBanner.rank
-                  ? `Top #${recordBanner.rank}`
-                  : 'Clear'}
+                  ? `#${recordBanner.rank}`
+                  : t.toasts.stageClear}
             </span>
             <span className="hidden sm:inline">
               {recordBanner.isNewBest
-                ? `New ${recordBanner.chapterLabel} Best`
+                ? `${t.toasts.newBest} · ${recordBanner.chapterLabel}`
                 : recordBanner.rank
-                  ? `${recordBanner.chapterLabel} Top ${recordBanner.rank}`
-                  : `${recordBanner.chapterLabel} Clear`}
+                  ? `${recordBanner.chapterLabel} #${recordBanner.rank}`
+                  : `${recordBanner.chapterLabel} ${t.toasts.stageClear}`}
             </span>
           </span>
           <span aria-hidden="true" className="text-slate-500">
@@ -2026,12 +2032,12 @@ export default function App() {
             }}
             className="text-amber-300 hover:text-amber-200 underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Leaderboard
+            {t.toasts.leaderboardBtn}
           </button>
           <button
             type="button"
             onClick={() => setRecordBanner(null)}
-            aria-label="Dismiss leaderboard notification"
+            aria-label={t.toasts.dismiss}
             className="ml-0.5 px-1 text-slate-400 hover:text-white leading-none shrink-0 cursor-pointer"
           >
             ×
@@ -2061,7 +2067,7 @@ export default function App() {
               />
               <div className="min-w-0">
                 <div className="text-[10px] uppercase tracking-[0.16em] text-amber-300 font-medium">
-                  Milestone Badge Unlocked
+                  {t.toasts.milestoneBadgeUnlocked}
                 </div>
                 <div className="text-xs font-semibold text-white truncate">
                   {activeBadge.title}
@@ -2077,7 +2083,7 @@ export default function App() {
                 }}
                 className="ml-1 text-amber-300 hover:text-amber-200 underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                View Badges
+                {t.toasts.viewBadges}
               </button>
             </div>
           );
@@ -2100,12 +2106,12 @@ export default function App() {
             >
               <div className="min-w-0">
                 <div className="text-[10px] uppercase tracking-[0.16em] text-emerald-300 font-medium">
-                  Daily Quest Complete
+                  {t.toasts.dailyQuestComplete}
                 </div>
                 <div className="text-xs font-semibold text-white truncate">
                   {completedQuest.title} ·{' '}
                   <span className="font-mono tabular-nums text-amber-300">
-                    +{completedQuest.rewardLumens} Lumens
+                    +{completedQuest.rewardLumens} {t.common.lumens}
                   </span>
                 </div>
               </div>
@@ -2117,7 +2123,7 @@ export default function App() {
                 }}
                 className="ml-1 text-emerald-300 hover:text-emerald-200 underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                View Quests
+                {t.toasts.viewQuests}
               </button>
             </div>
           );
@@ -2137,15 +2143,15 @@ export default function App() {
         >
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-amber-300 font-medium">
-              Login Streak Milestone
+              {t.toasts.loginStreakMilestone}
             </div>
             <div className="text-xs font-semibold text-white truncate">
               <span className="font-mono tabular-nums">
                 {streakToast.streakDays}
               </span>{' '}
-              Consecutive Days ·{' '}
+              {t.toasts.consecutiveDays} ·{' '}
               <span className="font-mono tabular-nums text-amber-300">
-                +{streakToast.bonusLumens} Lumens
+                +{streakToast.bonusLumens} {t.common.lumens}
               </span>
             </div>
           </div>
@@ -2157,7 +2163,7 @@ export default function App() {
             }}
             className="ml-1 text-amber-300 hover:text-amber-200 underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            View Quests
+            {t.toasts.viewQuests}
           </button>
         </div>
       )}
@@ -2168,15 +2174,15 @@ export default function App() {
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-fit max-w-[calc(100vw-1.5rem)] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1A0E16]/95 border border-rose-400/50 text-xs text-rose-100 shadow-2xl"
         >
           <div className="min-w-0">
-            <span className="font-semibold text-rose-300">Progress Guard:</span>{' '}
-            Unverified Lumens or inventory edits were removed to protect your save.
+            <span className="font-semibold text-rose-300">{t.toasts.progressGuard}</span>{' '}
+            {t.toasts.tamperMessage}
           </div>
           <button
             type="button"
             onClick={() => setTamperAlert(false)}
             className="text-rose-200 hover:text-white underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Dismiss
+            {t.toasts.dismiss}
           </button>
         </div>
       )}

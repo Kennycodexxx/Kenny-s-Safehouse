@@ -54,18 +54,38 @@ const SIGNING_SECRET =
   process.env.ECONOMY_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
 const BOOT_EPOCH = crypto.randomBytes(8).toString('hex');
 
+interface QuestBucketState {
+  tokens: number;
+  updatedAt: number;
+}
+
 interface ServerSession {
   token: string;
   progress: JourneyProgress;
   lastActiveAt: number;
   windowStartAt: number;
   windowEvents: number;
+  questBuckets: {
+    double_jump: QuestBucketState;
+    checkpoint_activated: QuestBucketState;
+    power_up_collected: QuestBucketState;
+  };
+}
+
+interface IpRateWindow {
+  windowStartAt: number;
+  count: number;
 }
 
 const MAX_SESSIONS = 2000;
+const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const RATE_WINDOW_MS = 10_000;
 const MAX_EVENTS_PER_WINDOW = 140;
+const BOOTSTRAP_WINDOW_MS = 60_000;
+const MAX_BOOTSTRAPS_PER_IP = 45;
+const MAX_TRACKED_IPS = 4000;
 const sessions = new Map<string, ServerSession>();
+const bootstrapIpWindows = new Map<string, IpRateWindow>();
 
 function signEconomyState(progress: JourneyProgress): string {
   const payload = buildEconomySealPayload(progress);
@@ -84,7 +104,17 @@ function timingSafeHexEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function pruneExpiredSessions(now: number): void {
+  for (const [k, s] of sessions.entries()) {
+    if (now - s.lastActiveAt > SESSION_TTL_MS) {
+      sessions.delete(k);
+    }
+  }
+}
+
 function createSessionRecord(progress: JourneyProgress): ServerSession {
+  const now = Date.now();
+  pruneExpiredSessions(now);
   if (sessions.size >= MAX_SESSIONS) {
     let oldestKey: string | null = null;
     let oldestTime = Infinity;
@@ -96,7 +126,6 @@ function createSessionRecord(progress: JourneyProgress): ServerSession {
     }
     if (oldestKey) sessions.delete(oldestKey);
   }
-  const now = Date.now();
   const token = crypto.randomBytes(32).toString('hex');
   const record: ServerSession = {
     token,
@@ -104,9 +133,62 @@ function createSessionRecord(progress: JourneyProgress): ServerSession {
     lastActiveAt: now,
     windowStartAt: now,
     windowEvents: 0,
+    questBuckets: {
+      double_jump: { tokens: 12, updatedAt: now },
+      checkpoint_activated: { tokens: 5, updatedAt: now },
+      power_up_collected: { tokens: 5, updatedAt: now },
+    },
   };
   sessions.set(token, record);
   return record;
+}
+
+function consumeQuestBucket(
+  session: ServerSession,
+  kind: 'double_jump' | 'checkpoint_activated' | 'power_up_collected',
+): boolean {
+  const now = Date.now();
+  const bucket = session.questBuckets[kind];
+  const capacity = kind === 'double_jump' ? 12 : 5;
+  const refillPerSec = kind === 'double_jump' ? 3 : 0.5;
+  const elapsedSec = Math.max(0, (now - bucket.updatedAt) / 1000);
+  bucket.tokens = Math.min(capacity, bucket.tokens + elapsedSec * refillPerSec);
+  bucket.updatedAt = now;
+  if (bucket.tokens < 1) {
+    return false;
+  }
+  bucket.tokens -= 1;
+  return true;
+}
+
+function checkSessionBootstrapRateLimit(req: Request): boolean {
+  const now = Date.now();
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  if (bootstrapIpWindows.size >= MAX_TRACKED_IPS) {
+    for (const [k, entry] of bootstrapIpWindows.entries()) {
+      if (now - entry.windowStartAt > BOOTSTRAP_WINDOW_MS) {
+        bootstrapIpWindows.delete(k);
+      }
+    }
+    if (bootstrapIpWindows.size >= MAX_TRACKED_IPS) {
+      const firstKey = bootstrapIpWindows.keys().next().value;
+      if (firstKey) bootstrapIpWindows.delete(firstKey);
+    }
+  }
+  let entry = bootstrapIpWindows.get(ip);
+  if (!entry || now - entry.windowStartAt > BOOTSTRAP_WINDOW_MS) {
+    entry = { windowStartAt: now, count: 0 };
+    bootstrapIpWindows.set(ip, entry);
+  }
+  entry.count += 1;
+  return entry.count <= MAX_BOOTSTRAPS_PER_IP;
+}
+
+function getExpectedHost(req: Request): string {
+  const rawForwarded = req.get('x-forwarded-host');
+  return (
+    rawForwarded ? rawForwarded.split(',')[0].trim() : req.get('host') || ''
+  ).toLowerCase();
 }
 
 function verifySameOriginOnMutation(
@@ -118,21 +200,37 @@ function verifySameOriginOnMutation(
     next();
     return;
   }
+  const fetchSite = req.get('sec-fetch-site')?.toLowerCase();
+  if (fetchSite === 'cross-site') {
+    res.status(403).json({ error: 'Cross-site mutation blocked.' });
+    return;
+  }
+  const expectedHost = getExpectedHost(req);
   const originHeader = req.get('origin');
   if (originHeader) {
     try {
-      const originHost = new URL(originHeader).host;
-      const rawForwarded = req.get('x-forwarded-host');
-      const expectedHost = (
-        rawForwarded ? rawForwarded.split(',')[0].trim() : req.get('host') || ''
-      ).toLowerCase();
-      if (expectedHost && originHost.toLowerCase() !== expectedHost) {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      if (expectedHost && originHost !== expectedHost) {
         res.status(403).json({ error: 'Cross-origin mutation blocked.' });
         return;
       }
     } catch {
       res.status(403).json({ error: 'Invalid request origin.' });
       return;
+    }
+  } else {
+    const refererHeader = req.get('referer');
+    if (refererHeader) {
+      try {
+        const refererHost = new URL(refererHeader).host.toLowerCase();
+        if (expectedHost && refererHost !== expectedHost) {
+          res.status(403).json({ error: 'Cross-origin referer blocked.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Invalid request referer.' });
+        return;
+      }
     }
   }
   next();
@@ -149,13 +247,18 @@ function requireEconomySession(
     return;
   }
   const token = auth.slice('Bearer '.length).trim();
+  if (!/^[0-9a-f]{64}$/i.test(token)) {
+    res.status(401).json({ error: 'Invalid economy session token.' });
+    return;
+  }
   const session = sessions.get(token);
-  if (!session) {
+  const now = Date.now();
+  if (!session || now - session.lastActiveAt > SESSION_TTL_MS) {
+    if (session) sessions.delete(token);
     res.status(401).json({ error: 'Invalid or expired economy session.' });
     return;
   }
 
-  const now = Date.now();
   if (now - session.windowStartAt > RATE_WINDOW_MS) {
     session.windowStartAt = now;
     session.windowEvents = 0;
@@ -237,18 +340,50 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
+  const cspDirectives = [
+    "default-src 'self'",
+    IS_PROD ? "script-src 'self'" : "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob:",
+    IS_PROD ? "connect-src 'self'" : "connect-src 'self' ws: wss:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-XSS-Protection', '0');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    );
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', cspDirectives);
     next();
   });
 
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
   app.use('/api', express.json({ limit: '64kb' }));
   app.use('/api', verifySameOriginOnMutation);
 
   app.post('/api/economy/session', (req, res) => {
-    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (!checkSessionBootstrapRateLimit(req)) {
+      res.status(429).json({ error: 'Too many session initializations. Please wait.' });
+      return;
+    }
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? req.body
+        : {};
     const snapshot = (body as { snapshot?: unknown }).snapshot;
     const integritySeal = (body as { integritySeal?: unknown }).integritySeal;
     const clientEpoch = (body as { sealEpoch?: unknown }).sealEpoch;
@@ -385,10 +520,22 @@ async function startServer() {
 
       let event: DailyQuestEvent | null = null;
       if (type === 'double_jump') {
+        if (!consumeQuestBucket(session, 'double_jump')) {
+          res.status(429).json({ error: 'Quest event rate limit reached.' });
+          return;
+        }
         event = { type: 'double_jump' };
       } else if (type === 'power_up_collected') {
+        if (!consumeQuestBucket(session, 'power_up_collected')) {
+          res.status(429).json({ error: 'Quest event rate limit reached.' });
+          return;
+        }
         event = { type: 'power_up_collected' };
       } else if (type === 'checkpoint_activated') {
+        if (!consumeQuestBucket(session, 'checkpoint_activated')) {
+          res.status(429).json({ error: 'Quest event rate limit reached.' });
+          return;
+        }
         event = { type: 'checkpoint_activated' };
       } else if (type === 'daily_rollover') {
         const today = getTodayDateKey();
@@ -908,6 +1055,31 @@ async function startServer() {
         integritySeal: signEconomyState(session.progress),
         sealEpoch: BOOT_EPOCH,
       });
+    },
+  );
+
+  // Explicit JSON body & payload-size error handler (prevents stack trace leaks)
+  app.use(
+    '/api',
+    (
+      err: { status?: number; type?: string },
+      _req: Request,
+      res: Response,
+      next: NextFunction,
+    ) => {
+      if (err?.type === 'entity.too.large' || err?.status === 413) {
+        res.status(413).json({ error: 'Request payload too large.' });
+        return;
+      }
+      if (err instanceof SyntaxError || err?.type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Malformed JSON payload.' });
+        return;
+      }
+      if (err) {
+        res.status(500).json({ error: 'Internal server error.' });
+        return;
+      }
+      next();
     },
   );
 

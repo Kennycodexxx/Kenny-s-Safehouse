@@ -185,6 +185,10 @@ export function getDailyQuestsForDate(
   ];
 }
 
+function isSafeObjectKey(key: string): boolean {
+  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
 function sanitizeHistoryMap(
   raw: Record<string, string[]> | undefined,
   referenceDateKey: string,
@@ -194,15 +198,21 @@ function sanitizeHistoryMap(
     -(HISTORY_RETENTION_DAYS - 1),
   );
   const result: Record<string, string[]> = {};
-  if (!raw || typeof raw !== 'object') return result;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
 
   for (const [key, list] of Object.entries(raw)) {
+    if (!isSafeObjectKey(key)) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-    if (key < oldestAllowed) continue;
+    if (key < oldestAllowed || key > referenceDateKey) continue;
     if (!Array.isArray(list)) continue;
     const unique = Array.from(
-      new Set(list.filter((id): id is string => typeof id === 'string')),
-    );
+      new Set(
+        list.filter(
+          (id): id is string =>
+            typeof id === 'string' && id.length > 0 && id.length <= 64,
+        ),
+      ),
+    ).slice(0, 10);
     if (unique.length > 0) {
       result[key] = unique;
     }
@@ -243,6 +253,10 @@ export function syncDailyLoginAndRollover(
   state: DailyQuestState | undefined,
   dateKey: string = getTodayDateKey(),
 ): DailyLoginSyncResult {
+  const oldestAllowed = shiftDateKey(
+    dateKey,
+    -(HISTORY_RETENTION_DAYS - 1),
+  );
   const history = sanitizeHistoryMap(state?.historyByDate, dateKey);
   const loginDateSet = new Set(sanitizeLoginDates(state?.loginDates, dateKey));
   for (const dk of Object.keys(history)) {
@@ -253,23 +267,21 @@ export function syncDailyLoginAndRollover(
   if (
     state?.dateKey &&
     /^\d{4}-\d{2}-\d{2}$/.test(state.dateKey) &&
+    state.dateKey <= dateKey &&
     Array.isArray(state.claimedQuestIds)
   ) {
     const prevClaimed = Array.from(
       new Set(
         state.claimedQuestIds.filter(
-          (id): id is string => typeof id === 'string',
+          (id): id is string =>
+            typeof id === 'string' && id.length > 0 && id.length <= 64,
         ),
       ),
-    );
+    ).slice(0, 10);
     if (prevClaimed.length > 0) {
       const merged = Array.from(
         new Set([...(history[state.dateKey] ?? []), ...prevClaimed]),
-      );
-      const oldestAllowed = shiftDateKey(
-        dateKey,
-        -(HISTORY_RETENTION_DAYS - 1),
-      );
+      ).slice(0, 10);
       if (state.dateKey >= oldestAllowed) {
         history[state.dateKey] = merged;
       }
@@ -280,25 +292,28 @@ export function syncDailyLoginAndRollover(
     typeof state?.loginStreak === 'number' &&
     Number.isFinite(state.loginStreak) &&
     state.loginStreak >= 1
-      ? Math.floor(state.loginStreak)
+      ? Math.min(HISTORY_RETENTION_DAYS, Math.floor(state.loginStreak))
       : 0;
   const prevLastLogin =
     typeof state?.lastLoginDateKey === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(state.lastLoginDateKey)
+    /^\d{4}-\d{2}-\d{2}$/.test(state.lastLoginDateKey) &&
+    state.lastLoginDateKey <= dateKey
       ? state.lastLoginDateKey
       : typeof state?.dateKey === 'string' &&
-          /^\d{4}-\d{2}-\d{2}$/.test(state.dateKey)
+          /^\d{4}-\d{2}-\d{2}$/.test(state.dateKey) &&
+          state.dateKey <= dateKey
         ? state.dateKey
         : undefined;
   let lastRewardedStreak =
     typeof state?.lastRewardedStreak === 'number' &&
     Number.isFinite(state.lastRewardedStreak) &&
     state.lastRewardedStreak >= 0
-      ? Math.floor(state.lastRewardedStreak)
+      ? Math.min(HISTORY_RETENTION_DAYS, Math.floor(state.lastRewardedStreak))
       : 0;
   let lastStreakRewardDateKey =
     typeof state?.lastStreakRewardDateKey === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(state.lastStreakRewardDateKey)
+    /^\d{4}-\d{2}-\d{2}$/.test(state.lastStreakRewardDateKey) &&
+    state.lastStreakRewardDateKey <= dateKey
       ? state.lastStreakRewardDateKey
       : undefined;
 
@@ -315,18 +330,32 @@ export function syncDailyLoginAndRollover(
     nextStreak = prevStreak > 0 ? prevStreak : 1;
     nextLastLogin = dateKey;
   } else if (prevLastLogin === yesterdayKey) {
-    nextStreak = (prevStreak > 0 ? prevStreak : 1) + 1;
+    nextStreak = Math.min(
+      HISTORY_RETENTION_DAYS,
+      (prevStreak > 0 ? prevStreak : 1) + 1,
+    );
     nextLastLogin = dateKey;
-  } else if (prevLastLogin > dateKey) {
-    // Guard against system clock jumping backward without resetting streak
-    nextStreak = prevStreak > 0 ? prevStreak : 1;
-    nextLastLogin = prevLastLogin;
   } else {
     // Streak broken after missing one or more calendar days
     nextStreak = 1;
     nextLastLogin = dateKey;
     lastRewardedStreak = 0;
   }
+
+  // Ground loginDateSet strictly in verified date keys (never fabricate past dates from loginStreak)
+  if (nextLastLogin <= dateKey && nextLastLogin >= oldestAllowed) {
+    loginDateSet.add(nextLastLogin);
+  }
+  if (prevLastLogin && prevLastLogin <= dateKey && prevLastLogin >= oldestAllowed) {
+    loginDateSet.add(prevLastLogin);
+  }
+  const loginDates = Array.from(loginDateSet)
+    .filter((dk) => dk >= oldestAllowed && dk <= dateKey)
+    .sort();
+
+  // Bound streak strictly to actual recorded login dates
+  nextStreak = Math.min(nextStreak, Math.max(1, loginDates.length));
+  lastRewardedStreak = Math.min(lastRewardedStreak, nextStreak);
 
   if (
     nextLastLogin === dateKey &&
@@ -343,43 +372,44 @@ export function syncDailyLoginAndRollover(
 
   const isSameQuestDay = Boolean(state && state.dateKey === dateKey);
   const claimed = isSameQuestDay && Array.isArray(state?.claimedQuestIds)
-    ? Array.from(new Set(state.claimedQuestIds))
+    ? Array.from(
+        new Set(
+          state.claimedQuestIds.filter(
+            (id): id is string =>
+              typeof id === 'string' && id.length > 0 && id.length <= 64,
+          ),
+        ),
+      ).slice(0, 10)
     : [];
   if (claimed.length > 0) {
     history[dateKey] = Array.from(
       new Set([...(history[dateKey] ?? []), ...claimed]),
-    );
+    ).slice(0, 10);
   }
 
-  // Record today's login and backfill any existing consecutive streak days for legacy saves
-  const oldestAllowed = shiftDateKey(
-    dateKey,
-    -(HISTORY_RETENTION_DAYS - 1),
-  );
-  if (nextLastLogin <= dateKey && nextLastLogin >= oldestAllowed) {
-    loginDateSet.add(nextLastLogin);
-  }
-  if (prevLastLogin && prevLastLogin <= dateKey && prevLastLogin >= oldestAllowed) {
-    loginDateSet.add(prevLastLogin);
-  }
-  if (nextStreak > 1 && loginDateSet.size < Math.min(nextStreak, HISTORY_RETENTION_DAYS)) {
-    for (let i = 0; i < Math.min(nextStreak, HISTORY_RETENTION_DAYS); i++) {
-      const dk = shiftDateKey(nextLastLogin, -i);
-      if (dk >= oldestAllowed && dk <= dateKey) {
-        loginDateSet.add(dk);
+  const sanitizedProgress: Record<string, number> = {};
+  if (
+    isSameQuestDay &&
+    state?.progressByQuestId &&
+    typeof state.progressByQuestId === 'object' &&
+    !Array.isArray(state.progressByQuestId)
+  ) {
+    for (const [qId, val] of Object.entries(state.progressByQuestId)) {
+      if (
+        isSafeObjectKey(qId) &&
+        typeof val === 'number' &&
+        Number.isFinite(val) &&
+        val >= 0
+      ) {
+        sanitizedProgress[qId] = Math.floor(val);
       }
     }
   }
-  const loginDates = Array.from(loginDateSet)
-    .filter((dk) => dk >= oldestAllowed && dk <= dateKey)
-    .sort();
 
   return {
     nextState: {
       dateKey,
-      progressByQuestId: isSameQuestDay
-        ? { ...(state?.progressByQuestId ?? {}) }
-        : {},
+      progressByQuestId: sanitizedProgress,
       claimedQuestIds: claimed,
       historyByDate: history,
       loginDates,

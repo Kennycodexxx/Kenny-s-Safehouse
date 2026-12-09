@@ -140,6 +140,10 @@ function sanitizeIntArray(
   return { list: Array.from(seen).sort((a, b) => a - b), modified };
 }
 
+function isSafeObjectKey(key: string): boolean {
+  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
 function sanitizeCollectedIds(raw: unknown): {
   collectedIds: Record<string, boolean>;
   strippedFake: boolean;
@@ -150,6 +154,10 @@ function sanitizeCollectedIds(raw: unknown): {
     return { collectedIds: clean, strippedFake: raw !== undefined };
   }
   for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isSafeObjectKey(id)) {
+      strippedFake = true;
+      continue;
+    }
     if (val === true && CANONICAL_COLLECTIBLE_BY_ID.has(id)) {
       clean[id] = true;
     } else if (val !== false && val !== undefined) {
@@ -205,6 +213,7 @@ function sanitizeAchievements(raw: unknown): Record<string, number> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (
+      isSafeObjectKey(k) &&
       typeof k === 'string' &&
       k.length > 0 &&
       k.length <= 64 &&
@@ -230,6 +239,21 @@ function auditDailyQuestState(
   tampered: boolean;
 } {
   let tampered = false;
+  const rawLoginStreak =
+    raw && typeof raw.loginStreak === 'number' && Number.isFinite(raw.loginStreak)
+      ? Math.floor(raw.loginStreak)
+      : undefined;
+  const rawHistoryObj =
+    raw?.historyByDate && typeof raw.historyByDate === 'object' && !Array.isArray(raw.historyByDate)
+      ? raw.historyByDate
+      : undefined;
+  if (rawHistoryObj) {
+    for (const dk of Object.keys(rawHistoryObj)) {
+      if (!isSafeObjectKey(dk) || !/^\d{4}-\d{2}-\d{2}$/.test(dk) || dk > todayDateKey) {
+        tampered = true;
+      }
+    }
+  }
   const sync = syncDailyLoginAndRollover(raw, todayDateKey);
   const st = sync.nextState;
 
@@ -239,7 +263,7 @@ function auditDailyQuestState(
 
   const cleanProgress: Record<string, number> = {};
   for (const [qId, val] of Object.entries(st.progressByQuestId ?? {})) {
-    const def = todayQuestMap.get(qId);
+    const def = isSafeObjectKey(qId) ? todayQuestMap.get(qId) : undefined;
     if (!def || typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
       tampered = true;
       continue;
@@ -300,7 +324,10 @@ function auditDailyQuestState(
   // Bound loginStreak strictly by unique verified loginDates
   const loginDateCount = Math.max(1, st.loginDates?.length ?? 1);
   const clampedStreak = Math.min(st.loginStreak ?? 1, loginDateCount);
-  if ((st.loginStreak ?? 1) > loginDateCount) {
+  if (
+    (st.loginStreak ?? 1) > loginDateCount ||
+    (rawLoginStreak !== undefined && rawLoginStreak > loginDateCount)
+  ) {
     tampered = true;
   }
   const milestonesEarned = Math.floor(

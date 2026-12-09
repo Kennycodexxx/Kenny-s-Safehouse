@@ -241,19 +241,40 @@ function openReplayDb(): Promise<IDBDatabase | null> {
   });
 }
 
-function isValidReplayData(val: unknown): val is ChapterReplayData {
-  if (!val || typeof val !== 'object') return false;
-  const r = val as Partial<ChapterReplayData>;
+const MAX_REPLAY_EVENTS = 4000;
+
+function isValidReplayFrame(f: unknown): f is ReplayFrameTuple {
   return (
-    r.version === 1 &&
-    typeof r.entryId === 'string' &&
-    r.entryId.length > 0 &&
-    typeof r.chapterIndex === 'number' &&
-    Number.isInteger(r.chapterIndex) &&
-    Array.isArray(r.frames) &&
-    r.frames.length > 0 &&
-    Array.isArray(r.events)
+    Array.isArray(f) &&
+    f.length === 8 &&
+    f.every((n) => typeof n === 'number' && Number.isFinite(n))
   );
+}
+
+function isValidReplayData(val: unknown): val is ChapterReplayData {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const r = val as Partial<ChapterReplayData>;
+  if (
+    r.version !== 1 ||
+    typeof r.entryId !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,64}$/.test(r.entryId) ||
+    typeof r.chapterIndex !== 'number' ||
+    !Number.isInteger(r.chapterIndex) ||
+    r.chapterIndex < -1 ||
+    r.chapterIndex > 200 ||
+    typeof r.durationSeconds !== 'number' ||
+    !Number.isFinite(r.durationSeconds) ||
+    r.durationSeconds < 0 ||
+    r.durationSeconds > 86400 ||
+    !Array.isArray(r.frames) ||
+    r.frames.length === 0 ||
+    r.frames.length > MAX_REPLAY_FRAMES ||
+    !Array.isArray(r.events) ||
+    r.events.length > MAX_REPLAY_EVENTS
+  ) {
+    return false;
+  }
+  return r.frames.every(isValidReplayFrame);
 }
 
 export async function saveReplay(replay: ChapterReplayData): Promise<boolean> {

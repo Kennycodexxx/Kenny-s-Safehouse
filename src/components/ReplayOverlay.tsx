@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useTranslation } from '../game/i18n';
 import { formatRunTime } from '../game/leaderboard';
 import { CHAPTERS, formatStageShortLabel } from '../game/levels';
 import type { ChapterReplayData } from '../game/replay';
@@ -38,6 +39,7 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
   onChangeSpeed,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const chapter = useMemo(
     () => CHAPTERS.find((c) => c.index === replay.chapterIndex) || CHAPTERS[0],
     [replay.chapterIndex],
@@ -113,11 +115,11 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
                 isPlaying ? 'bg-rose-400 animate-pulse' : 'bg-amber-400'
               }`}
             />
-            Replay
+            {t.replayOverlay.replayLabel}
           </span>
           {rank !== null && (
             <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-[11px] font-mono tabular-nums font-semibold text-amber-200">
-              Rank #{rank}
+              {t.replayOverlay.rankPrefix}{rank}
             </span>
           )}
           <span className="text-xs sm:text-sm font-medium text-slate-100 truncate max-w-[44vw] sm:max-w-none">
@@ -125,11 +127,13 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
           </span>
           <span className="hidden md:inline-flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
             <span>·</span>
-            <span className="capitalize font-sans">{replay.difficulty}</span>
+            <span className="capitalize font-sans">
+              {t.titleScreen.difficulties[replay.difficulty]?.label ?? replay.difficulty}
+            </span>
             <span>·</span>
-            <span>{replay.deaths} falls</span>
+            <span>{replay.deaths} {t.replayOverlay.fallsUnit}</span>
             <span>·</span>
-            <span>{replay.score} pts</span>
+            <span>{replay.score} {t.replayOverlay.ptsUnit}</span>
           </span>
         </div>
 
@@ -138,7 +142,7 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
           onClick={onClose}
           className="pointer-events-auto px-3.5 py-2 rounded-xl bg-[#0D1321]/92 hover:bg-[#162036] border border-white/15 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Back to Leaderboard
+          {t.replayOverlay.backToLeaderboard}
         </button>
       </div>
 
@@ -188,7 +192,7 @@ export const ReplayOverlay: React.FC<ReplayOverlayProps> = ({
               onClick={onTogglePlay}
               className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isFinished ? 'Replay' : isPlaying ? 'Pause' : 'Play'}
+              {isFinished ? t.replayOverlay.replayBtn : isPlaying ? t.replayOverlay.pause : t.replayOverlay.play}
             </button>
             <button
               type="button"

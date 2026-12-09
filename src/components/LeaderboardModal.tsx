@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from '../game/i18n';
 import { formatRunTime } from '../game/leaderboard';
 import {
   ACT1_CHAPTERS,
@@ -52,6 +53,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onClearChapter,
   onClose,
 }) => {
+  const { t, languageInfo } = useTranslation();
   const clampedInitial = Math.max(0, Math.min(MAX_STAGE_INDEX, initialChapterIndex));
   const [selectedIdx, setSelectedIdx] = useState(clampedInitial);
   const [actFilter, setActFilter] = useState<ActFilter>(() =>
@@ -72,39 +74,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const activeChapter = CHAPTERS.find((c) => c.index === selectedIdx);
   const activeTitle =
     selectedIdx === SANCTUARY_STAGE_INDEX
-      ? '3D Sanctuary of the Creator'
+      ? t.leaderboard.sanctuaryLabel
       : activeChapter
         ? `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`
         : 'Act I · Level 1/12';
   const activeSubtitle =
     selectedIdx === SANCTUARY_STAGE_INDEX
-      ? 'The Third Axis · Interactive 3D Sanctuary'
+      ? t.chaptersOverlay.sanctuaryCardDesc
       : activeChapter
-        ? `${activeChapter.subtitle} · 2D Plane`
+        ? `${activeChapter.subtitle} · 2D`
         : '';
   const activeShortLabel =
     selectedIdx === SANCTUARY_STAGE_INDEX
-      ? '3D Sanctuary'
+      ? t.chaptersOverlay.tabSanctuary
       : activeChapter
-        ? `${
-            activeChapter.stageKind === 'level'
-              ? 'Level'
-              : activeChapter.stageKind === 'trial'
-                ? 'Trial'
-                : activeChapter.stageKind === 'domain'
-                  ? 'Domain'
-                  : activeChapter.stageKind === 'anomaly'
-                    ? 'Anomaly'
-                    : 'Singularity'
-          } ${activeChapter.stageNumber}`
-        : 'Stage';
+        ? `${t.chaptersOverlay.unitLabels[activeChapter.stageKind]} ${activeChapter.stageNumber}`
+        : '';
 
   const entries = leaderboard[selectedIdx] || [];
   const isUnlocked = selectedIdx <= highestUnlocked;
 
   const formatDate = (ts: number) => {
     try {
-      return new Date(ts).toLocaleDateString(undefined, {
+      return new Date(ts).toLocaleDateString(languageInfo.bcp47, {
         month: 'short',
         day: 'numeric',
       });
@@ -139,10 +131,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
-              Speedrun Records
+              {t.leaderboard.speedrunRecords}
             </p>
             <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
-              Stage Leaderboard
+              {t.leaderboard.stageLeaderboard}
             </h2>
           </div>
           <button
@@ -150,7 +142,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Close
+            {t.common.close}
           </button>
         </div>
 
@@ -162,13 +154,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         >
           {(
             [
-              { id: 'act1', label: 'Act I · 12 Levels' },
-              { id: 'sanctuary', label: '3D Sanctuary' },
-              { id: 'act2', label: 'Act II · 15 Levels' },
-              { id: 'act3', label: 'Act III · 20 Trials' },
-              { id: 'act4', label: 'Act IV · 25 Domains' },
-              { id: 'act5', label: 'Act V · 12 Anomalies' },
-              { id: 'act6', label: 'Act VI · 12 Singularities' },
+              { id: 'act1', label: `${t.chaptersOverlay.sagaActs.act_1.actNumber} · 12 ${t.chaptersOverlay.sagaActs.act_1.unitLabel}` },
+              { id: 'sanctuary', label: t.chaptersOverlay.tabSanctuary },
+              { id: 'act2', label: `${t.chaptersOverlay.sagaActs.act_2.actNumber} · 15 ${t.chaptersOverlay.sagaActs.act_2.unitLabel}` },
+              { id: 'act3', label: `${t.chaptersOverlay.sagaActs.act_3.actNumber} · 20 ${t.chaptersOverlay.sagaActs.act_3.unitLabel}` },
+              { id: 'act4', label: `${t.chaptersOverlay.sagaActs.act_4.actNumber} · 25 ${t.chaptersOverlay.sagaActs.act_4.unitLabel}` },
+              { id: 'act5', label: `${t.chaptersOverlay.sagaActs.act_5.actNumber} · 12 ${t.chaptersOverlay.sagaActs.act_5.unitLabel}` },
+              { id: 'act6', label: `${t.chaptersOverlay.sagaActs.act_6.actNumber} · 12 ${t.chaptersOverlay.sagaActs.act_6.unitLabel}` },
             ] as const
           ).map((tab) => {
             const active = actFilter === tab.id;
@@ -249,7 +241,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   onClick={() => onWatchReplay(selectedIdx, entries[0])}
                   className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-amber-400/40 text-xs font-semibold text-amber-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Watch #1 Replay
+                  {t.leaderboard.watchTopReplay}
                 </button>
               )}
             <button
@@ -263,8 +255,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               }`}
             >
               {isUnlocked
-                ? `Play ${activeShortLabel}`
-                : 'Locked'}
+                ? `${t.leaderboard.playStagePrefix} ${activeShortLabel}`
+                : t.common.locked}
             </button>
           </div>
         </div>
@@ -274,10 +266,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           {entries.length === 0 ? (
             <div className="py-10 text-center border border-dashed border-white/10 rounded-xl">
               <p className="text-sm text-slate-300">
-                No completion times recorded for {activeShortLabel} yet.
+                {t.leaderboard.noTimesYet}
               </p>
               <p className="text-xs text-slate-500 mt-1">
-                Finish this stage to record your top 5 fastest runs locally.
+                {t.leaderboard.noTimesSub}
               </p>
             </div>
           ) : (
@@ -285,12 +277,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="text-xs text-slate-400 border-b border-white/10">
-                    <th className="py-2 pr-3 font-medium">Rank</th>
-                    <th className="py-2 px-3 font-medium">Time</th>
-                    <th className="py-2 px-3 font-medium">Falls</th>
-                    <th className="py-2 px-3 font-medium">Tokens</th>
-                    <th className="py-2 px-3 font-medium text-right">Date</th>
-                    <th className="py-2 pl-3 font-medium text-right">Replay</th>
+                    <th className="py-2 pr-3 font-medium">{t.leaderboard.rank}</th>
+                    <th className="py-2 px-3 font-medium">{t.leaderboard.time}</th>
+                    <th className="py-2 px-3 font-medium">{t.leaderboard.falls}</th>
+                    <th className="py-2 px-3 font-medium">{t.leaderboard.tokens}</th>
+                    <th className="py-2 px-3 font-medium text-right">{t.leaderboard.date}</th>
+                    <th className="py-2 pl-3 font-medium text-right">{t.leaderboard.replay}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] text-sm">
@@ -327,7 +319,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                           {formatRunTime(entry.timeSeconds)}
                           {isHighlighted && (
                             <span className="ml-2 text-xs font-sans font-normal text-amber-200">
-                              New
+                              {t.common.newTag}
                             </span>
                           )}
                         </td>
@@ -347,7 +339,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                               onClick={() => onWatchReplay(selectedIdx, entry)}
                               className="px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-medium text-amber-200 transition-colors cursor-pointer"
                             >
-                              Watch
+                              {t.leaderboard.watch}
                             </button>
                           ) : (
                             <span className="text-xs text-slate-600">—</span>
@@ -365,7 +357,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         {/* Footer Actions */}
         <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between gap-4">
           <span className="text-xs text-slate-400">
-            Top 5 fastest times saved locally per stage
+            {t.leaderboard.footerNote}
           </span>
           {entries.length > 0 &&
             (confirmClear ? (
@@ -378,14 +370,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   }}
                   className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-xs text-rose-200 hover:bg-rose-500/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Confirm Clear
+                  {t.leaderboard.confirmClear}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
                   className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Cancel
+                  {t.common.cancel}
                 </button>
               </div>
             ) : (
@@ -394,7 +386,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 onClick={() => setConfirmClear(true)}
                 className="text-xs text-slate-400 hover:text-rose-300 underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Clear {activeShortLabel} Times
+                {t.leaderboard.clearTimes} ({activeShortLabel})
               </button>
             ))}
         </div>

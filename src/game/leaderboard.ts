@@ -33,6 +33,9 @@ export function loadLeaderboard(): ChapterLeaderboardMap {
     const clean: ChapterLeaderboardMap = {};
     const maxAllowedTimestamp = Date.now() + 60_000;
     for (const [key, value] of Object.entries(parsed)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        continue;
+      }
       const idx = Number(key);
       if (
         !Number.isInteger(idx) ||
@@ -43,8 +46,9 @@ export function loadLeaderboard(): ChapterLeaderboardMap {
         continue;
       }
       const valid = value
+        .slice(0, 50)
         .filter((item): item is ChapterLeaderboardEntry => {
-          if (!item || typeof item !== 'object') return false;
+          if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
           const e = item as Partial<ChapterLeaderboardEntry>;
           return (
             typeof e.id === 'string' &&

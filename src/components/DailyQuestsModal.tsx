@@ -8,6 +8,7 @@ import {
   LOGIN_STREAK_BONUS_LUMENS,
   LOGIN_STREAK_MILESTONE_DAYS,
 } from '../game/dailyQuests';
+import { useTranslation } from '../game/i18n';
 import type { DailyQuestState } from '../game/types';
 
 interface DailyQuestsModalProps {
@@ -25,6 +26,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
   onOpenShop,
   onClose,
 }) => {
+  const { t, languageInfo } = useTranslation();
   const [activeTab, setActiveTab] = useState<QuestsTab>('today');
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
     questState.dateKey,
@@ -138,21 +140,23 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/85 font-medium">
-              Daily Refraction Objectives
+              {t.quests.dailyRefraction}
             </p>
             <h2
               id="daily-quests-title"
               className="font-display text-2xl font-semibold text-white mt-0.5"
             >
-              Daily Quests
+              {t.quests.dailyQuests}
             </h2>
           </div>
 
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <div className="text-[11px] text-slate-400">Available Currency</div>
+              <div className="text-[11px] text-slate-400">
+                {t.quests.availableCurrency}
+              </div>
               <div className="font-mono tabular-nums text-base font-semibold text-amber-300">
-                {lumenBalance.toLocaleString()} Lumens
+                {lumenBalance.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
               </div>
             </div>
             <button
@@ -160,7 +164,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Close
+              {t.common.close}
             </button>
           </div>
         </div>
@@ -170,13 +174,13 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="uppercase tracking-[0.14em] text-slate-400 font-medium">
-                Login Streak
+                {t.quests.loginStreak}
               </span>
               <span aria-hidden="true" className="text-slate-500">
                 ·
               </span>
               <span className="font-mono tabular-nums font-semibold text-white">
-                {loginStreak} {loginStreak === 1 ? 'Day' : 'Days'}
+                {loginStreak} {loginStreak === 1 ? t.quests.day : t.quests.days}
               </span>
               {rewardedToday && (
                 <>
@@ -184,7 +188,8 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                     ·
                   </span>
                   <span className="font-mono tabular-nums font-semibold text-emerald-300">
-                    +{LOGIN_STREAK_BONUS_LUMENS.toLocaleString()} Milestone Bonus Awarded Today
+                    +{LOGIN_STREAK_BONUS_LUMENS.toLocaleString(languageInfo.bcp47)}{' '}
+                    {t.quests.milestoneAwardedToday}
                   </span>
                 </>
               )}
@@ -285,7 +290,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              Today&apos;s Quests
+              {t.quests.todaysQuests}
             </button>
             <button
               type="button"
@@ -298,7 +303,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              History
+              {t.quests.history}
             </button>
           </div>
 
@@ -377,7 +382,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-[10px] uppercase tracking-[0.15em] text-slate-400 font-medium whitespace-nowrap">
-                        Time until reset
+                        {t.quests.timeUntilReset}
                       </span>
                       <span className="font-mono tabular-nums text-[10px] text-slate-500">
                         {questState.dateKey}
@@ -392,10 +397,10 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                       </span>
                       <span className="text-[10px] text-slate-400 whitespace-nowrap">
                         {countdown.isImminent
-                          ? 'Resetting soon'
+                          ? t.quests.resettingSoon
                           : countdown.isUrgent
-                            ? 'Final hour'
-                            : 'Midnight local'}
+                            ? t.quests.finalHour
+                            : t.quests.midnightLocal}
                       </span>
                     </div>
 
@@ -421,12 +426,12 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
             <div className="mt-4 py-3 border-y border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-2 text-slate-300">
                 <span className="font-mono tabular-nums text-white font-semibold">
-                  {completedCount}/{quests.length} Completed
+                  {completedCount}/{quests.length} {t.quests.completed}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums text-amber-300">
-                  +{totalRewardToday.toLocaleString()} /{' '}
-                  {maxRewardToday.toLocaleString()} Bonus Lumens
+                  +{totalRewardToday.toLocaleString(languageInfo.bcp47)} /{' '}
+                  {maxRewardToday.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
                 </span>
               </div>
 
@@ -467,7 +472,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                                 : 'text-slate-400'
                             }
                           >
-                            {completed ? 'Completed' : 'In Progress'}
+                            {completed ? t.quests.completed : 'In Progress'}
                           </span>
                         </div>
                         <h3 className="text-sm font-semibold text-white mt-0.5">
@@ -484,10 +489,11 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
                             completed ? 'text-emerald-300' : 'text-amber-300'
                           }`}
                         >
-                          +{quest.rewardLumens.toLocaleString()} Lumens
+                          +{quest.rewardLumens.toLocaleString(languageInfo.bcp47)}{' '}
+                          {t.common.lumens}
                         </div>
                         <div className="text-[11px] text-slate-400 mt-0.5">
-                          {completed ? 'Reward Awarded' : 'Completion Bonus'}
+                          {completed ? t.quests.claimed : t.common.lumens}
                         </div>
                       </div>
                     </div>
@@ -866,7 +872,7 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({
             onClick={onOpenShop}
             className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Open Skin Shop
+            {t.quests.openSkinShop}
           </button>
         </div>
       </div>

@@ -25,7 +25,7 @@ export interface BgLandingParticle {
   glowRgba: string;
   rot: number;
   vRot: number;
-  shape: 'streak' | 'star' | 'petal' | 'shard';
+  shape: 'streak' | 'star' | 'petal' | 'shard' | 'snowflake';
   gravity: number;
 }
 
@@ -167,6 +167,26 @@ export function spawnBgLandingEffect(
         shape: 'petal',
         gravity: 65 * scale,
       });
+    } else if (fx.style === 'winter_festival') {
+      // Crystalline snowflakes & warm festive star-sparks billowing cleanly from landing
+      const isFlake = i % 2 === 0;
+      const angle = -Math.PI * 0.5 + spreadRatio * 1.25 + (Math.random() - 0.5) * 0.2;
+      const speed = ((compact ? 34 : 74) + Math.random() * (compact ? 38 : 92)) * clamped;
+      state.particles.push({
+        x: x + spreadRatio * (compact ? 12 : 24),
+        y: y - 2,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.35,
+        size: (isFlake ? 5.2 + Math.random() * 2.4 : 4.0 + Math.random() * 2.2) * scale,
+        color,
+        glowRgba: fx.landingGlowRgba,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 4.5,
+        shape: isFlake ? 'snowflake' : 'star',
+        gravity: (isFlake ? 52 : 120) * scale,
+      });
     } else {
       // 'prismatic_storm': high-energy chromatic prism diamond shards
       const angle = -Math.PI * 0.5 + spreadRatio * 1.32;
@@ -215,7 +235,7 @@ export function updateBgLandingEffects(
     }
     p.vy += p.gravity * dt;
     p.vx *= Math.exp(-1.6 * dt);
-    if (p.shape === 'petal') {
+    if (p.shape === 'petal' || p.shape === 'snowflake') {
       p.vx += Math.sin(p.life * 9.5 + p.rot) * 14 * dt;
     }
     p.x += p.vx * dt;
@@ -344,6 +364,24 @@ export function renderBgLandingEffects(
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
+      ctx.fill();
+    } else if (p.shape === 'snowflake') {
+      const r = p.size * (1.05 - t * 0.25);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = Math.max(1.0, r * 0.22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let arm = 0; arm < 3; arm++) {
+        const ang = (arm * Math.PI) / 3;
+        const dx = Math.cos(ang) * r;
+        const dy = Math.sin(ang) * r;
+        ctx.moveTo(-dx, -dy);
+        ctx.lineTo(dx, dy);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1, r * 0.22), 0, Math.PI * 2);
       ctx.fill();
     } else {
       // 'shard'
@@ -552,7 +590,7 @@ export function renderPremiumBgAtmosphere(
       ctx.fill();
       ctx.restore();
     }
-  } else {
+  } else if (fx.style === 'prismatic_storm') {
     // 'prismatic_storm': Diagonal volumetric light shafts + floating prism diamonds
     const beamCount = compact ? 3 : 5;
     for (let b = 0; b < beamCount; b++) {
@@ -603,6 +641,109 @@ export function renderPremiumBgAtmosphere(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+    }
+  } else if (fx.style === 'winter_festival') {
+    // Soft evergreen, cranberry, and hearth-gold holiday washes + overhead garland lights + falling snow
+    const glowLeft = ctx.createRadialGradient(
+      width * 0.16,
+      height * 0.14,
+      8,
+      width * 0.16,
+      height * 0.14,
+      Math.max(width, height) * 0.45,
+    );
+    glowLeft.addColorStop(0, 'rgba(16, 185, 129, 0.12)');
+    glowLeft.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = glowLeft;
+    ctx.fillRect(0, 0, width, height);
+
+    const glowRight = ctx.createRadialGradient(
+      width * 0.84,
+      height * 0.18,
+      8,
+      width * 0.84,
+      height * 0.18,
+      Math.max(width, height) * 0.42,
+    );
+    glowRight.addColorStop(0, 'rgba(244, 63, 94, 0.10)');
+    glowRight.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = glowRight;
+    ctx.fillRect(0, 0, width, height);
+
+    // Twinkling overhead Winter Festival string lights
+    const bulbCount = compact ? 7 : 16;
+    const bulbPalette = ['#FDE047', '#67E8F9', '#FB7185', '#34D399'];
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = compact ? 0.8 : 1;
+    ctx.beginPath();
+    for (let i = 0; i < bulbCount; i++) {
+      const u = (i + 0.5) / bulbCount;
+      const bx = u * width;
+      const by = (compact ? 7 : 12) + Math.abs(Math.sin(u * Math.PI * 2)) * (compact ? 8 : 18);
+      if (i === 0) ctx.moveTo(0, compact ? 4 : 6);
+      ctx.lineTo(bx, by);
+      if (i === bulbCount - 1) ctx.lineTo(width, compact ? 4 : 6);
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < bulbCount; i++) {
+      const u = (i + 0.5) / bulbCount;
+      const bx = u * width;
+      const by = (compact ? 7 : 12) + Math.abs(Math.sin(u * Math.PI * 2)) * (compact ? 8 : 18);
+      const col = bulbPalette[i % bulbPalette.length];
+      const tw = 0.52 + 0.48 * Math.sin(t * (1.4 + (i % 3) * 0.35) + i * 0.75);
+      const bulbHalo = ctx.createRadialGradient(bx, by, 0.5, bx, by, (compact ? 9 : 20) * (0.7 + tw * 0.3));
+      bulbHalo.addColorStop(0, `${col}55`);
+      bulbHalo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bulbHalo;
+      ctx.beginPath();
+      ctx.arc(bx, by, compact ? 9 : 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 0.55 + tw * 0.42;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(bx, by, compact ? 1.6 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Falling snowflake motes and 6-pointed frost crystals
+    const flakeCount = compact ? 16 : 42;
+    for (let i = 0; i < flakeCount; i++) {
+      const seedX = ((i * 193.7 + 29) % 997) / 997;
+      const seedY = ((i * 359.3 + 71) % 991) / 991;
+      const fallSpeed = 18 + (i % 5) * 6;
+      const sway = Math.sin(t * (0.7 + (i % 3) * 0.25) + i * 1.4) * (compact ? 6 : 14);
+      const px = ((seedX * width - camX * 0.05 + sway) % width + width) % width;
+      const py = ((seedY * height + t * fallSpeed - camY * 0.025) % height + height) % height;
+      const isCrystal = i % 4 === 0;
+      const r = compact ? (isCrystal ? 2.6 : 1.3) : isCrystal ? 4.2 : 1.5 + (i % 3) * 0.6;
+
+      ctx.save();
+      ctx.globalAlpha = isCrystal ? 0.68 : 0.45 + (i % 3) * 0.14;
+      if (isCrystal) {
+        ctx.translate(px, py);
+        ctx.rotate(t * 0.45 + i);
+        ctx.strokeStyle = i % 8 === 0 ? c0 : '#F8FAFC';
+        ctx.lineWidth = compact ? 0.85 : 1.05;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let arm = 0; arm < 3; arm++) {
+          const ang = (arm * Math.PI) / 3;
+          const dx = Math.cos(ang) * r;
+          const dy = Math.sin(ang) * r;
+          ctx.moveTo(-dx, -dy);
+          ctx.lineTo(dx, dy);
+        }
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = i % 2 === 0 ? '#F8FAFC' : c0;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

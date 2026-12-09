@@ -20,6 +20,7 @@ import {
   type KeyActionId,
   mirrorControlAnchor,
 } from '../game/controlsConfig';
+import { useTranslation } from '../game/i18n';
 import { ControlIconGlyph } from './ControlIconGlyph';
 
 interface ControlsManagerModalProps {
@@ -91,6 +92,7 @@ export const ControlsManagerModal: React.FC<ControlsManagerModalProps> = ({
   onChangeStore,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const activeProfile = getActiveControlProfile(store);
   const [editorTab, setEditorTab] = useState<'icons' | 'keys'>('icons');
   const [selectedAction, setSelectedAction] = useState<ControlActionId>('jump');
@@ -351,13 +353,13 @@ export const ControlsManagerModal: React.FC<ControlsManagerModalProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-white/10">
           <div>
             <p className="text-xs font-medium text-amber-300/85">
-              Input Customization · {activeProfile.name}
+              {t.controls.kickerPrefix} · {activeProfile.name}
             </p>
             <h2
               id="controls-manager-title"
               className="font-display text-xl sm:text-2xl font-semibold text-white mt-0.5"
             >
-              Edit & Manage Control Icons
+              {t.controls.title}
             </h2>
           </div>
 
@@ -367,21 +369,21 @@ export const ControlsManagerModal: React.FC<ControlsManagerModalProps> = ({
               onClick={handleMirrorLeftRight}
               className="px-3 py-2 min-h-[40px] rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Mirror Left / Right
+              {t.controls.mirrorLR}
             </button>
             <button
               type="button"
               onClick={handleResetActiveProfile}
               className="px-3 py-2 min-h-[40px] rounded-lg border border-white/15 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Reset Layout
+              {t.controls.resetLayout}
             </button>
             <button
               type="button"
               onClick={onClose}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Done
+              {t.common.done}
             </button>
           </div>
         </div>
@@ -419,7 +421,7 @@ export const ControlsManagerModal: React.FC<ControlsManagerModalProps> = ({
                   }}
                   className="px-3 py-1.5 min-h-[36px] rounded-lg border border-amber-400/35 text-xs font-medium text-amber-200 hover:bg-amber-500/15 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Save as New Profile
+                  {t.controls.saveNewProfile}
                 </button>
                 {!activeProfile.builtIn && (
                   <>
@@ -502,31 +504,31 @@ export const ControlsManagerModal: React.FC<ControlsManagerModalProps> = ({
 
         {/* Mode Switcher Tabs: On-Screen Icons vs Keyboard Bindings */}
         <div className="mt-4 flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-white/10 w-fit">
-          <button
-            type="button"
-            onClick={() => {
-              setCapturingKeyAction(null);
-              setEditorTab('icons');
-            }}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              editorTab === 'icons'
-                ? 'bg-amber-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            On-Screen Control Icons
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditorTab('keys')}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              editorTab === 'keys'
-                ? 'bg-amber-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            Keyboard Bindings
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCapturingKeyAction(null);
+                setEditorTab('icons');
+              }}
+              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                editorTab === 'icons'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              {t.controls.touchIconsTab}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorTab('keys')}
+              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                editorTab === 'keys'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              {t.controls.keyBindingsTab}
+            </button>
         </div>
 
         {editorTab === 'icons' ? (

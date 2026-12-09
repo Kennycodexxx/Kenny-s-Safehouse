@@ -558,7 +558,9 @@ function sanitizeIcon(
     GLYPH_OPTIONS_BY_ACTION[fallback.id].map((g) => g.id),
   );
   const rawLabel =
-    typeof obj.label === 'string' ? obj.label.trim().slice(0, 14) : '';
+    typeof obj.label === 'string'
+      ? obj.label.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 14)
+      : '';
 
   return {
     id: fallback.id,
@@ -623,7 +625,7 @@ function sanitizeKeyBindings(raw: unknown): Record<KeyActionId, string[]> {
 
 export function sanitizeControlsStore(raw: unknown): ControlsStoreState {
   const defaults = createDefaultControlsStore();
-  if (!raw || typeof raw !== 'object') return defaults;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
   const obj = raw as Partial<ControlsStoreState>;
   if (!Array.isArray(obj.profiles) || obj.profiles.length === 0) {
     return defaults;
@@ -634,14 +636,22 @@ export function sanitizeControlsStore(raw: unknown): ControlsStoreState {
   const seenIds = new Set<string>();
   const sanitizedProfiles: ControlProfile[] = [];
 
-  for (const item of obj.profiles) {
-    if (!item || typeof item !== 'object') continue;
+  for (const item of obj.profiles.slice(0, 32)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const rawProf = item as Partial<ControlProfile>;
     const id =
       typeof rawProf.id === 'string' && rawProf.id.trim().length > 0
-        ? rawProf.id.trim().slice(0, 48)
+        ? rawProf.id.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 48)
         : '';
-    if (!id || seenIds.has(id)) continue;
+    if (
+      !id ||
+      id === '__proto__' ||
+      id === 'constructor' ||
+      id === 'prototype' ||
+      seenIds.has(id)
+    ) {
+      continue;
+    }
     seenIds.add(id);
 
     const presetFallback = presetMap.get(id);
@@ -653,7 +663,7 @@ export function sanitizeControlsStore(raw: unknown): ControlsStoreState {
 
     const name =
       typeof rawProf.name === 'string' && rawProf.name.trim().length > 0
-        ? rawProf.name.trim().slice(0, 28)
+        ? rawProf.name.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 28)
         : presetFallback?.name ?? 'Custom Layout';
 
     sanitizedProfiles.push({

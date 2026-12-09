@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
+import { useTranslation } from './i18n';
 
 interface DimensionalTransitionProps {
   onFinish: () => void;
@@ -8,6 +9,7 @@ interface DimensionalTransitionProps {
 export const DimensionalTransition: React.FC<DimensionalTransitionProps> = ({
   onFinish,
 }) => {
+  const { t } = useTranslation();
   const [step, setStep] = useState(0);
 
   useEffect(() => {
@@ -52,12 +54,12 @@ export const DimensionalTransition: React.FC<DimensionalTransitionProps> = ({
 
       <div className="mt-10 max-w-md space-y-2">
         <p className="text-xs uppercase tracking-[0.22em] text-amber-300/80 font-medium">
-          Crossing the Great Aperture
+          {t.transition.crossing}
         </p>
         <h2 className="font-display text-2xl md:text-3xl font-semibold text-white">
           {step < 2
-            ? 'The flat plane folds away...'
-            : 'Depth awakens around Dot.'}
+            ? t.transition.foldingAway
+            : t.transition.depthAwakens}
         </h2>
       </div>
 
@@ -66,7 +68,7 @@ export const DimensionalTransition: React.FC<DimensionalTransitionProps> = ({
         onClick={onFinish}
         className="mt-10 px-4 py-2 text-xs font-medium text-slate-300 hover:text-white border border-white/15 rounded-lg transition-colors whitespace-nowrap shrink-0"
       >
-        Enter the Third Axis
+        {t.transition.enterThirdAxis}
       </button>
     </div>
   );
