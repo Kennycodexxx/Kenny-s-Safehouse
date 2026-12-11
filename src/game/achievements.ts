@@ -20,7 +20,10 @@ export type AchievementId =
   | 'omni_continuum'
   | 'unwritten_margin_clear'
   | 'fifth_axis_sovereign'
+  | 'folded_canvas_clear'
   | 'boss_vanquisher'
+  | 'boss_rush_champion'
+  | 'sanctuary_collector'
   | 'hard_precision';
 
 export type AchievementTier = 'bronze' | 'silver' | 'gold' | 'prismatic';
@@ -152,6 +155,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'journey',
   },
   {
+    id: 'folded_canvas_clear',
+    title: 'Master of the Folded Canvas',
+    description: 'Complete all 8 Act VII Folds and bend the parchment across the Reader’s Margin.',
+    tier: 'prismatic',
+    category: 'journey',
+  },
+  {
     id: 'boss_vanquisher',
     title: 'Nullbreaker',
     description: 'Shatter all 4 dimensional boss seals across Acts V and VI.',
@@ -159,6 +169,22 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'mastery',
     targetProgress: 4,
     progressUnit: 'Bosses',
+  },
+  {
+    id: 'boss_rush_champion',
+    title: 'Omega Gauntlet Champion',
+    description: 'Conquer all 4 wardens consecutively in the Omega Boss Rush Gauntlet.',
+    tier: 'prismatic',
+    category: 'mastery',
+  },
+  {
+    id: 'sanctuary_collector',
+    title: 'Sanctuary Skyrunner',
+    description: 'Collect all 3 Prism Shards across the 3D Sanctuary Chrono-Course.',
+    tier: 'gold',
+    category: 'collection',
+    targetProgress: 3,
+    progressUnit: 'Shards',
   },
   {
     id: 'hard_precision',
@@ -183,6 +209,7 @@ export function countCollectedLumens(
 
 export interface AchievementEvalContext {
   clearedHardChapter?: boolean;
+  completedBossRush?: boolean;
 }
 
 export function evaluateUnlockedAchievements(
@@ -215,11 +242,18 @@ export function evaluateUnlockedAchievements(
   check('sovereign_ascension', completedIds.has(47));
   check('omni_continuum', completedIds.has(72));
   check('unwritten_margin_clear', completedIds.has(84));
-  check('fifth_axis_sovereign', completedIds.has(MAX_STAGE_INDEX));
+  check('fifth_axis_sovereign', completedIds.has(96));
+  check('folded_canvas_clear', completedIds.has(MAX_STAGE_INDEX));
   check(
     'boss_vanquisher',
     [78, 84, 90, 96].every((id) => completedIds.has(id)),
   );
+  check(
+    'boss_rush_champion',
+    Boolean(ctx.completedBossRush) ||
+      (typeof progress.bossRushBestMs === 'number' && progress.bossRushBestMs > 0),
+  );
+  check('sanctuary_collector', (progress.sanctuaryShards?.length ?? 0) >= 3);
   check('hard_precision', Boolean(ctx.clearedHardChapter));
 
   return newlyUnlocked;
@@ -250,6 +284,9 @@ export function getAchievementProgressValue(
       current = [78, 84, 90, 96].filter((id) =>
         (progress.completedChapterIds ?? []).includes(id),
       ).length;
+      break;
+    case 'sanctuary_collector':
+      current = progress.sanctuaryShards?.length ?? 0;
       break;
     default:
       current = isUnlocked ? def.targetProgress : 0;

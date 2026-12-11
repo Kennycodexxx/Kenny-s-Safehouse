@@ -60,7 +60,7 @@ function rgbToCss(rgb: [number, number, number]): string {
 }
 
 export function computeActHueShiftAngle(
-  act: 1 | 2 | 3 | 4 | 5 | 6,
+  act: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   actProgress: number,
   isLightBg: boolean,
 ): number {
@@ -82,12 +82,16 @@ export function computeActHueShiftAngle(
     const raw = -0.08 + p * 0.68;
     return isLightBg ? raw * 0.42 : raw;
   }
+  if (act === 7) {
+    const raw = -0.1 + p * 0.92;
+    return isLightBg ? raw * 0.4 : raw;
+  }
   return -0.12 + p * 1.35;
 }
 
 export function computeActShiftedGradient(
   theme: ChapterTheme,
-  act: 1 | 2 | 3 | 4 | 5 | 6,
+  act: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   actProgress: number,
 ): { topColor: string; bottomColor: string; horizonTint: string } {
   const p = clamp01(actProgress);
@@ -103,7 +107,9 @@ export function computeActShiftedGradient(
             ? [0.45, 0.95, 0.98]
             : act === 5
               ? [0.96, 0.25, 0.37]
-              : [0.68, 0.48, 0.98];
+              : act === 7
+                ? [0.14, 0.78, 0.95]
+                : [0.68, 0.48, 0.98];
 
   const topBase = rotateHueRgb(hexToRgb(theme.bgTop), angle * 0.85);
   const bottomBase = rotateHueRgb(hexToRgb(theme.bgBottom), angle);
@@ -306,7 +312,7 @@ export interface InkShaderBackgroundController {
     phaseMix: number,
     speedBoost: number,
     actProgress?: number,
-    actNumber?: 1 | 2 | 3 | 4 | 5 | 6,
+    actNumber?: 1 | 2 | 3 | 4 | 5 | 6 | 7,
   ) => boolean;
   updateTheme: (nextTheme: ChapterTheme) => void;
   dispose: () => void;
@@ -482,7 +488,7 @@ export function createInkShaderBackground(
     phaseMix: number,
     speedBoost: number,
     actProgress = 0,
-    actNumber: 1 | 2 | 3 | 4 | 5 | 6 = 1,
+    actNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 = 1,
   ): boolean => {
     if (disposed || contextLost || gl.isContextLost()) {
       return false;

@@ -153,7 +153,11 @@ export interface TranslationBundle {
     dailyQuests: string;
     skinShop: string;
     leaderboard: string;
+    workshop: string;
+    bossRushDaily: string;
     controls: string;
+    groupModes: string;
+    groupProgress: string;
     walletPrefix: string;
     moveLabel: string;
     jumpLabel: string;
@@ -265,6 +269,7 @@ export interface TranslationBundle {
       domain: string;
       anomaly: string;
       singularity: string;
+      fold: string;
     };
     tabSanctuary: string;
     tabBadges: string;
@@ -276,7 +281,8 @@ export interface TranslationBundle {
       | 'ascension'
       | 'sovereign_crown'
       | 'unwritten_margin'
-      | 'fifth_axis',
+      | 'fifth_axis'
+      | 'folded_canvas',
       { eyebrow: string; title: string; body: string; primaryBtn: string }
     >;
     rewatchFinale: string;
@@ -369,6 +375,9 @@ export interface TranslationBundle {
     footerNote: string;
     confirmClear: string;
     clearTimes: string;
+    localTab: string;
+    globalTab: string;
+    raceGhost: string;
   };
   controls: {
     kickerPrefix: string;
@@ -402,6 +411,34 @@ export interface TranslationBundle {
     progressGuard: string;
     tamperMessage: string;
     dismiss: string;
+  };
+  photoMode: {
+    title: string;
+    pauseBtn: string;
+    hint3D: string;
+    hint2D: string;
+    filtersLabel: string;
+    filterOriginal: string;
+    filterVintageInk: string;
+    filterChromatic: string;
+    filterInkPrism: string;
+    intensityLabel: string;
+    vignetteLabel: string;
+    zoomLabel: string;
+    stampLabel: string;
+    captureBtn: string;
+    hideUi: string;
+    showUi: string;
+    resetView: string;
+    backToPause: string;
+    saveLatest: string;
+    collapseControls: string;
+    expandControls: string;
+    previewTitle: string;
+    deleteShot: string;
+    copyImage: string;
+    copied: string;
+    downloadPng: string;
   };
 }
 
@@ -468,7 +505,11 @@ const EN: TranslationBundle = {
     dailyQuests: 'Daily Quests',
     skinShop: 'Skin Shop',
     leaderboard: 'Leaderboard',
+    workshop: 'Workshop',
+    bossRushDaily: 'Boss Rush & Daily',
     controls: 'Controls',
+    groupModes: 'Modes & Community',
+    groupProgress: 'Progress & Setup',
     walletPrefix: 'Wallet',
     moveLabel: 'Move',
     jumpLabel: 'Jump',
@@ -684,8 +725,8 @@ const EN: TranslationBundle = {
     sanctuaryCardDesc:
       'Reached after completing Act I Level 12 · Meeting The Creator · The Twist',
     enter3D: 'Enter 3D',
-    unlockAll: 'Unlock All Stages (Preview Act I–VI & 3D)',
-    allStagesUnlocked: 'All 97 Stages Unlocked · Acts I–VI & 3D Sanctuary',
+    unlockAll: 'Unlock All Stages (Preview Act I–VII & 3D)',
+    allStagesUnlocked: 'All 105 Stages Unlocked · Acts I–VII & 3D Sanctuary',
     titleScreen: 'Title Screen',
     earned: 'Earned',
     perfect: 'Perfect',
@@ -698,6 +739,7 @@ const EN: TranslationBundle = {
       domain: 'Domain',
       anomaly: 'Anomaly',
       singularity: 'Singularity',
+      fold: 'Fold',
     },
     tabSanctuary: '3D Sanctuary',
     tabBadges: 'Badges',
@@ -751,6 +793,14 @@ const EN: TranslationBundle = {
           'Transforming Erasure into pure Revision, Dot weaves all five axes across vertical spires, chromatic Ink-Streams, and Chrono gauntlets.',
         milestone: '12 Harmonic Singularities · Fifth-Axis Apotheosis',
       },
+      act_7: {
+        actNumber: 'Act VII',
+        title: 'The Folded Canvas',
+        unitLabel: 'Folds',
+        summary:
+          'In the Reader’s Margin beyond the Fifth Axis, Dot folds the parchment itself—collapsing spatial Creases horizontally to bridge impossible voids.',
+        milestone: '8 Origami Folds · Master of the Folded Canvas',
+      },
     },
     completeBanners: {
       creator: {
@@ -785,8 +835,14 @@ const EN: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: 'Act VI Complete · Architect of the Fifth Axis',
-        title: 'Apotheosis Across All 97 Dimensional Stages',
-        body: 'From Flat Town’s first square through the 3D Sanctuary, the 4D Sovereign Domains, Null’s Unwritten Margin, and twelve Fifth-Axis Singularities—Dot harmonized all five dimensions.',
+        title: 'Act VII Unlocked · The Folded Canvas Awaits',
+        body: 'Dot harmonized all five dimensions—and discovered the parchment itself can fold. Eight origami Crease stages of Act VII now open beyond the Fifth Axis.',
+        primaryBtn: 'Begin Act VII · Fold 1 of 8',
+      },
+      folded_canvas: {
+        eyebrow: 'Act VII Complete · Master of the Folded Canvas',
+        title: 'Grand Apotheosis Across All 105 Stages',
+        body: 'From Flat Town’s first square through 3D Depth, Four-Axis Sovereignty, Fifth-Axis Revision, and eight Folded Canvas pockets—Dot mastered every plane of creation.',
         primaryBtn: 'Revisit 3D Sanctuary',
       },
     },
@@ -880,6 +936,9 @@ const EN: TranslationBundle = {
     footerNote: 'Top 5 fastest times saved locally per stage',
     confirmClear: 'Confirm Clear',
     clearTimes: 'Clear Times',
+    localTab: 'Local Top 5',
+    globalTab: 'Global Server',
+    raceGhost: 'Race Ghost',
   },
   controls: {
     kickerPrefix: 'Input Customization',
@@ -914,6 +973,34 @@ const EN: TranslationBundle = {
     tamperMessage:
       'Unverified Lumens or inventory edits were removed to protect your save.',
     dismiss: 'Dismiss',
+  },
+  photoMode: {
+    title: 'Photo Mode',
+    pauseBtn: 'Photo Mode',
+    hint3D: 'Drag to orbit · Scroll to zoom',
+    hint2D: 'Frame frozen · Adjust filter & zoom',
+    filtersLabel: 'Photo Filter',
+    filterOriginal: 'Original',
+    filterVintageInk: 'Vintage Ink',
+    filterChromatic: 'Chromatic',
+    filterInkPrism: 'Ink + Prism',
+    intensityLabel: 'Intensity',
+    vignetteLabel: 'Vignette',
+    zoomLabel: 'Zoom',
+    stampLabel: 'Stage Stamp',
+    captureBtn: 'Capture',
+    hideUi: 'Hide UI',
+    showUi: 'Show UI',
+    resetView: 'Reset View',
+    backToPause: 'Back to Pause',
+    saveLatest: 'Save PNG',
+    collapseControls: 'Hide Panel',
+    expandControls: 'Photo Tools',
+    previewTitle: 'Captured Moment',
+    deleteShot: 'Delete',
+    copyImage: 'Copy Image',
+    copied: 'Copied!',
+    downloadPng: 'Download PNG',
   },
 };
 
@@ -980,7 +1067,11 @@ const ES: TranslationBundle = {
     dailyQuests: 'Misiones Diarias',
     skinShop: 'Tienda',
     leaderboard: 'Clasificación',
+    workshop: 'Taller',
+    bossRushDaily: 'Jefes y Diario',
     controls: 'Controles',
+    groupModes: 'Modos y Comunidad',
+    groupProgress: 'Progreso y Ajustes',
     walletPrefix: 'Saldo',
     moveLabel: 'Mover',
     jumpLabel: 'Saltar',
@@ -1196,8 +1287,8 @@ const ES: TranslationBundle = {
     sanctuaryCardDesc:
       'Desbloqueado tras Acto I Nivel 12 · Encuentro con El Creador',
     enter3D: 'Entrar en 3D',
-    unlockAll: 'Desbloquear Todas las Fases (Vista previa Actos I–VI)',
-    allStagesUnlocked: 'Las 97 fases desbloqueadas · Actos I–VI y Santuario 3D',
+    unlockAll: 'Desbloquear Todas las Fases (Vista previa Actos I–VII)',
+    allStagesUnlocked: 'Las 105 fases desbloqueadas · Actos I–VII y Santuario 3D',
     titleScreen: 'Pantalla de Título',
     earned: 'Obtenida',
     perfect: 'Perfecto',
@@ -1210,6 +1301,7 @@ const ES: TranslationBundle = {
       domain: 'Dominio',
       anomaly: 'Anomalía',
       singularity: 'Singularidad',
+      fold: 'Pliegue',
     },
     tabSanctuary: 'Santuario 3D',
     tabBadges: 'Insignias',
@@ -1263,6 +1355,14 @@ const ES: TranslationBundle = {
           'Transformando el Borrado en Revisión pura, Dot entrelaza los cinco ejes a través de 12 Singularidades.',
         milestone: '12 Singularidades Armónicas · Apoteosis del Quinto Eje',
       },
+      act_7: {
+        actNumber: 'Acto VII',
+        title: 'El Lienzo Plegado',
+        unitLabel: 'Pliegues',
+        summary:
+          'En el Margen del Lector, Dot pliega el pergamino mismo para unir abismos imposibles.',
+        milestone: '8 Pliegues Origami · Maestro del Lienzo Plegado',
+      },
     },
     completeBanners: {
       creator: {
@@ -1297,8 +1397,14 @@ const ES: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: 'Acto VI Completado · Arquitecto del Quinto Eje',
-        title: 'Apoteosis en las 97 Fases Dimensionales',
-        body: 'Desde el primer cuadrado en Ciudad Plana hasta las Singularidades del Quinto Eje, Dot armonizó las cinco dimensiones.',
+        title: 'Acto VII Desbloqueado · El Lienzo Plegado',
+        body: 'Tras armonizar las cinco dimensiones, Dot descubre que la página puede doblarse. Ocho Pliegues esperan en el Acto VII.',
+        primaryBtn: 'Iniciar Acto VII · Pliegue 1 de 8',
+      },
+      folded_canvas: {
+        eyebrow: 'Acto VII Completado · Maestro del Lienzo Plegado',
+        title: 'Gran Apoteosis en las 105 Fases',
+        body: 'Desde Ciudad Plana hasta el Lienzo Plegado, Dot ha dominado cada plano de la creación.',
         primaryBtn: 'Revisitar Santuario 3D',
       },
     },
@@ -1392,6 +1498,9 @@ const ES: TranslationBundle = {
     footerNote: 'Las 5 mejores marcas se guardan localmente por fase',
     confirmClear: 'Confirmar Borrado',
     clearTimes: 'Borrar Tiempos',
+    localTab: 'Top 5 Local',
+    globalTab: 'Servidor Global',
+    raceGhost: 'Correr vs Fantasma',
   },
   controls: {
     kickerPrefix: 'Personalización de Controles',
@@ -1426,6 +1535,34 @@ const ES: TranslationBundle = {
     tamperMessage:
       'Se eliminaron Lúmenes o inventario no verificados para proteger tu partida.',
     dismiss: 'Cerrar',
+  },
+  photoMode: {
+    title: 'Modo Foto',
+    pauseBtn: 'Modo Foto',
+    hint3D: 'Arrastra para orbitar · Rueda para zoom',
+    hint2D: 'Escena congelada · Ajusta filtro y zoom',
+    filtersLabel: 'Filtro fotográfico',
+    filterOriginal: 'Original',
+    filterVintageInk: 'Tinta Vintage',
+    filterChromatic: 'Cromático',
+    filterInkPrism: 'Tinta + Prisma',
+    intensityLabel: 'Intensidad',
+    vignetteLabel: 'Viñeta',
+    zoomLabel: 'Zoom',
+    stampLabel: 'Sello de Fase',
+    captureBtn: 'Capturar',
+    hideUi: 'Ocultar UI',
+    showUi: 'Mostrar UI',
+    resetView: 'Reiniciar Vista',
+    backToPause: 'Volver a Pausa',
+    saveLatest: 'Guardar PNG',
+    collapseControls: 'Ocultar Panel',
+    expandControls: 'Ajustes de Foto',
+    previewTitle: 'Momento Capturado',
+    deleteShot: 'Eliminar',
+    copyImage: 'Copiar Imagen',
+    copied: '¡Copiado!',
+    downloadPng: 'Descargar PNG',
   },
 };
 
@@ -1492,7 +1629,11 @@ const FR: TranslationBundle = {
     dailyQuests: 'Quêtes du Jour',
     skinShop: 'Boutique',
     leaderboard: 'Classement',
+    workshop: 'Atelier',
+    bossRushDaily: 'Boss & Défi',
     controls: 'Contrôles',
+    groupModes: 'Modes et Communauté',
+    groupProgress: 'Progrès et Réglages',
     walletPrefix: 'Solde',
     moveLabel: 'Bouger',
     jumpLabel: 'Sauter',
@@ -1708,8 +1849,8 @@ const FR: TranslationBundle = {
     sanctuaryCardDesc:
       'Atteint après Acte I Niveau 12 · Rencontre avec Le Créateur',
     enter3D: 'Entrer en 3D',
-    unlockAll: 'Tout Débloquer (Aperçu Actes I–VI & 3D)',
-    allStagesUnlocked: '97 Étapes Débloquées · Actes I–VI & Sanctuaire 3D',
+    unlockAll: 'Tout Débloquer (Aperçu Actes I–VII & 3D)',
+    allStagesUnlocked: '105 Étapes Débloquées · Actes I–VII & Sanctuaire 3D',
     titleScreen: 'Écran Titre',
     earned: 'Obtenu',
     perfect: 'Parfait',
@@ -1722,6 +1863,7 @@ const FR: TranslationBundle = {
       domain: 'Domaine',
       anomaly: 'Anomalie',
       singularity: 'Singularité',
+      fold: 'Pli',
     },
     tabSanctuary: 'Sanctuaire 3D',
     tabBadges: 'Badges',
@@ -1775,6 +1917,14 @@ const FR: TranslationBundle = {
           'Changeant l’Effacement en Révision pure, Dot tisse les cinq axes à travers 12 Singularités.',
         milestone: '12 Singularités Harmoniques · Apothéose',
       },
+      act_7: {
+        actNumber: 'Acte VII',
+        title: 'La Toile Pliée',
+        unitLabel: 'Plis',
+        summary:
+          'Dans la Marge du Lecteur, Dot plie le parchemin lui-même pour réunir les gouffres.',
+        milestone: '8 Plis Origami · Maître de la Toile Pliée',
+      },
     },
     completeBanners: {
       creator: {
@@ -1809,8 +1959,14 @@ const FR: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: 'Acte VI Terminé · Architecte du Cinquième Axe',
-        title: 'Apothéose sur les 97 Étapes Dimensionnelles',
-        body: 'De Ville-Plate aux Singularités du Cinquième Axe, Dot a harmonisé les cinq dimensions.',
+        title: 'Acte VII Débloqué · La Toile Pliée',
+        body: 'Après avoir harmonisé les cinq dimensions, Dot découvre que la page peut se plier. Huit Plis s’ouvrent dans l’Acte VII.',
+        primaryBtn: 'Lancer Acte VII · Pli 1 / 8',
+      },
+      folded_canvas: {
+        eyebrow: 'Acte VII Terminé · Maître de la Toile Pliée',
+        title: 'Grande Apothéose sur les 105 Étapes',
+        body: 'De Ville-Plate jusqu’à la Toile Pliée, Dot a maîtrisé chaque plan de la création.',
         primaryBtn: 'Revisiter Sanctuaire 3D',
       },
     },
@@ -1904,6 +2060,9 @@ const FR: TranslationBundle = {
     footerNote: 'Top 5 des meilleurs temps enregistrés localement',
     confirmClear: 'Confirmer',
     clearTimes: 'Effacer les Temps',
+    localTab: 'Top 5 Local',
+    globalTab: 'Serveur Global',
+    raceGhost: 'Défier Fantôme',
   },
   controls: {
     kickerPrefix: 'Personnalisation des Entrées',
@@ -1938,6 +2097,34 @@ const FR: TranslationBundle = {
     tamperMessage:
       'Des Lumens ou objets non vérifiés ont été retirés pour protéger votre sauvegarde.',
     dismiss: 'Fermer',
+  },
+  photoMode: {
+    title: 'Mode Photo',
+    pauseBtn: 'Mode Photo',
+    hint3D: 'Glisser pour pivoter · Molette pour zoomer',
+    hint2D: 'Image figée · Réglez filtre et zoom',
+    filtersLabel: 'Filtre Photo',
+    filterOriginal: 'Original',
+    filterVintageInk: 'Encre Vintage',
+    filterChromatic: 'Chromatique',
+    filterInkPrism: 'Encre + Prisme',
+    intensityLabel: 'Intensité',
+    vignetteLabel: 'Vignettage',
+    zoomLabel: 'Zoom',
+    stampLabel: 'Cachet d’étape',
+    captureBtn: 'Capturer',
+    hideUi: 'Masquer UI',
+    showUi: 'Afficher UI',
+    resetView: 'Réinitialiser',
+    backToPause: 'Retour Pause',
+    saveLatest: 'Enregistrer PNG',
+    collapseControls: 'Masquer Panneau',
+    expandControls: 'Outils Photo',
+    previewTitle: 'Instant Capturé',
+    deleteShot: 'Supprimer',
+    copyImage: 'Copier l’image',
+    copied: 'Copié !',
+    downloadPng: 'Télécharger PNG',
   },
 };
 
@@ -2004,7 +2191,11 @@ const DE: TranslationBundle = {
     dailyQuests: 'Tagesquests',
     skinShop: 'Shop',
     leaderboard: 'Bestenliste',
+    workshop: 'Werkstatt',
+    bossRushDaily: 'Boss-Rush & Tag',
     controls: 'Steuerung',
+    groupModes: 'Modi & Community',
+    groupProgress: 'Fortschritt & Setup',
     walletPrefix: 'Guthaben',
     moveLabel: 'Bewegen',
     jumpLabel: 'Springen',
@@ -2220,8 +2411,8 @@ const DE: TranslationBundle = {
     sanctuaryCardDesc:
       'Erreicht nach Akt I Level 12 · Begegnung mit dem Schöpfer',
     enter3D: '3D betreten',
-    unlockAll: 'Alle Stufen freischalten (Vorschau Akt I–VI & 3D)',
-    allStagesUnlocked: 'Alle 97 Stufen frei · Akt I–VI & 3D-Sanktuarium',
+    unlockAll: 'Alle Stufen freischalten (Vorschau Akt I–VII & 3D)',
+    allStagesUnlocked: 'Alle 105 Stufen frei · Akt I–VII & 3D-Sanktuarium',
     titleScreen: 'Titelbild',
     earned: 'Erhalten',
     perfect: 'Perfekt',
@@ -2234,6 +2425,7 @@ const DE: TranslationBundle = {
       domain: 'Domäne',
       anomaly: 'Anomalie',
       singularity: 'Singularität',
+      fold: 'Faltung',
     },
     tabSanctuary: '3D-Sanktuarium',
     tabBadges: 'Abzeichen',
@@ -2287,6 +2479,14 @@ const DE: TranslationBundle = {
           'Dot verwebt alle fünf Achsen durch vertikale Türme und 12 Singularitäten.',
         milestone: '12 Harmonische Singularitäten · Apotheose',
       },
+      act_7: {
+        actNumber: 'Akt VII',
+        title: 'Die Gefaltete Leinwand',
+        unitLabel: 'Faltungen',
+        summary:
+          'Im Rand des Lesers faltet Dot das Pergament selbst, um Abgründe zu überbrücken.',
+        milestone: '8 Origami-Faltungen · Meister der Leinwand',
+      },
     },
     completeBanners: {
       creator: {
@@ -2321,8 +2521,14 @@ const DE: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: 'Akt VI Abgeschlossen · Architekt der Fünften Achse',
-        title: 'Apotheose über alle 97 Stufen',
-        body: 'Von Flachstadt bis zur Fünften Achse hat Dot alle fünf Dimensionen vereint.',
+        title: 'Akt VII Frei · Die Gefaltete Leinwand',
+        body: 'Dot vereinte alle fünf Dimensionen und entdeckte, dass sich das Papier falten lässt. Acht Faltungen erwarten dich.',
+        primaryBtn: 'Akt VII starten · Faltung 1 / 8',
+      },
+      folded_canvas: {
+        eyebrow: 'Akt VII Abgeschlossen · Meister der Leinwand',
+        title: 'Große Apotheose über alle 105 Stufen',
+        body: 'Von Flachstadt bis zur Gefalteten Leinwand hat Dot jede Ebene der Schöpfung gemeistert.',
         primaryBtn: '3D-Sanktuarium besuchen',
       },
     },
@@ -2416,6 +2622,9 @@ const DE: TranslationBundle = {
     footerNote: 'Top 5 Bestzeiten lokal pro Stufe gespeichert',
     confirmClear: 'Löschen bestätigen',
     clearTimes: 'Zeiten löschen',
+    localTab: 'Lokal Top 5',
+    globalTab: 'Globaler Server',
+    raceGhost: 'Gegen Geist',
   },
   controls: {
     kickerPrefix: 'Eingabe-Anpassung',
@@ -2450,6 +2659,34 @@ const DE: TranslationBundle = {
     tamperMessage:
       'Nicht verifizierte Lumen oder Items wurden zum Schutz entfernt.',
     dismiss: 'Schließen',
+  },
+  photoMode: {
+    title: 'Fotomodus',
+    pauseBtn: 'Fotomodus',
+    hint3D: 'Ziehen zum Drehen · Scrollen zum Zoomen',
+    hint2D: 'Bild fixiert · Filter & Zoom anpassen',
+    filtersLabel: 'Fotofilter',
+    filterOriginal: 'Original',
+    filterVintageInk: 'Vintage-Tinte',
+    filterChromatic: 'Chromatisch',
+    filterInkPrism: 'Tinte + Prisma',
+    intensityLabel: 'Intensität',
+    vignetteLabel: 'Vignette',
+    zoomLabel: 'Zoom',
+    stampLabel: 'Kapitelstempel',
+    captureBtn: 'Aufnehmen',
+    hideUi: 'UI ausblenden',
+    showUi: 'UI anzeigen',
+    resetView: 'Ansicht zurücksetzen',
+    backToPause: 'Zurück zu Pause',
+    saveLatest: 'PNG speichern',
+    collapseControls: 'Menü ausblenden',
+    expandControls: 'Foto-Tools',
+    previewTitle: 'Aufgenommener Moment',
+    deleteShot: 'Löschen',
+    copyImage: 'Bild kopieren',
+    copied: 'Kopiert!',
+    downloadPng: 'PNG herunterladen',
   },
 };
 
@@ -2516,7 +2753,11 @@ const PT: TranslationBundle = {
     dailyQuests: 'Missões Diárias',
     skinShop: 'Loja',
     leaderboard: 'Ranking',
+    workshop: 'Oficina',
+    bossRushDaily: 'Chefes e Diário',
     controls: 'Controles',
+    groupModes: 'Modos e Comunidade',
+    groupProgress: 'Progresso e Ajustes',
     walletPrefix: 'Saldo',
     moveLabel: 'Mover',
     jumpLabel: 'Pular',
@@ -2732,8 +2973,8 @@ const PT: TranslationBundle = {
     sanctuaryCardDesc:
       'Alcançado após Ato I Nível 12 · Encontro com O Criador',
     enter3D: 'Entrar em 3D',
-    unlockAll: 'Desbloquear Todas as Fases (Prévia Atos I–VI & 3D)',
-    allStagesUnlocked: 'Todas as 97 Fases Liberadas · Atos I–VI & Santuário 3D',
+    unlockAll: 'Desbloquear Todas as Fases (Prévia Atos I–VII & 3D)',
+    allStagesUnlocked: 'Todas as 105 Fases Liberadas · Atos I–VII & Santuário 3D',
     titleScreen: 'Tela Inicial',
     earned: 'Obtida',
     perfect: 'Perfeito',
@@ -2746,6 +2987,7 @@ const PT: TranslationBundle = {
       domain: 'Domínio',
       anomaly: 'Anomalia',
       singularity: 'Singularidade',
+      fold: 'Dobra',
     },
     tabSanctuary: 'Santuário 3D',
     tabBadges: 'Insígnias',
@@ -2799,6 +3041,14 @@ const PT: TranslationBundle = {
           'Dot tece todos os cinco eixos através de 12 Singularidades harmônicas.',
         milestone: '12 Singularidades Harmônicas · Apoteose',
       },
+      act_7: {
+        actNumber: 'Ato VII',
+        title: 'A Tela Dobrada',
+        unitLabel: 'Dobras',
+        summary:
+          'Na Margem do Leitor, Dot dobra o próprio pergaminho para unir abismos impossíveis.',
+        milestone: '8 Dobras Origami · Mestre da Tela Dobrada',
+      },
     },
     completeBanners: {
       creator: {
@@ -2833,8 +3083,14 @@ const PT: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: 'Ato VI Completo · Arquiteto do Quinto Eixo',
-        title: 'Apoteose em Todas as 97 Fases',
-        body: 'Da Cidade Plana ao Quinto Eixo, Dot harmonizou todas as cinco dimensões.',
+        title: 'Ato VII Liberado · A Tela Dobrada',
+        body: 'Após harmonizar as cinco dimensões, Dot descobre que a folha pode dobrar. Oito Dobras aguardam no Ato VII.',
+        primaryBtn: 'Iniciar Ato VII · Dobra 1 de 8',
+      },
+      folded_canvas: {
+        eyebrow: 'Ato VII Completo · Mestre da Tela Dobrada',
+        title: 'Grande Apoteose em Todas as 105 Fases',
+        body: 'Da Cidade Plana até a Tela Dobrada, Dot dominou todos os planos da criação.',
         primaryBtn: 'Revisitar Santuário 3D',
       },
     },
@@ -2928,6 +3184,9 @@ const PT: TranslationBundle = {
     footerNote: 'Top 5 melhores tempos salvos localmente por fase',
     confirmClear: 'Confirmar Limpeza',
     clearTimes: 'Limpar Tempos',
+    localTab: 'Top 5 Local',
+    globalTab: 'Servidor Global',
+    raceGhost: 'Correr vs Fantasma',
   },
   controls: {
     kickerPrefix: 'Personalização de Controles',
@@ -2962,6 +3221,34 @@ const PT: TranslationBundle = {
     tamperMessage:
       'Lúmens ou itens não verificados foram removidos para proteger seu progresso.',
     dismiss: 'Dispensar',
+  },
+  photoMode: {
+    title: 'Modo Foto',
+    pauseBtn: 'Modo Foto',
+    hint3D: 'Arraste para orbitar · Roda para zoom',
+    hint2D: 'Cena congelada · Ajuste filtro e zoom',
+    filtersLabel: 'Filtro de Foto',
+    filterOriginal: 'Original',
+    filterVintageInk: 'Tinta Vintage',
+    filterChromatic: 'Cromático',
+    filterInkPrism: 'Tinta + Prisma',
+    intensityLabel: 'Intensidade',
+    vignetteLabel: 'Vinheta',
+    zoomLabel: 'Zoom',
+    stampLabel: 'Carimbo da Fase',
+    captureBtn: 'Capturar',
+    hideUi: 'Ocultar UI',
+    showUi: 'Mostrar UI',
+    resetView: 'Redefinir Vista',
+    backToPause: 'Voltar à Pausa',
+    saveLatest: 'Salvar PNG',
+    collapseControls: 'Ocultar Painel',
+    expandControls: 'Ajustes de Foto',
+    previewTitle: 'Momento Capturado',
+    deleteShot: 'Excluir',
+    copyImage: 'Copiar Imagem',
+    copied: 'Copiado!',
+    downloadPng: 'Baixar PNG',
   },
 };
 
@@ -3028,7 +3315,11 @@ const JA: TranslationBundle = {
     dailyQuests: 'デイリー任務',
     skinShop: 'ショップ',
     leaderboard: '記録',
+    workshop: '工房',
+    bossRushDaily: 'ボス連戦・日替わり',
     controls: '操作設定',
+    groupModes: 'モード・コミュニティ',
+    groupProgress: '進行・設定',
     walletPrefix: '所持',
     moveLabel: '移動',
     jumpLabel: 'ジャンプ',
@@ -3244,8 +3535,8 @@ const JA: TranslationBundle = {
     sanctuaryCardDesc:
       '第1幕レベル12到達後 · 創造主との邂逅 · 新たな真実',
     enter3D: '3Dへ入る',
-    unlockAll: '全ステージを解放（第1〜6幕 & 3Dプレビュー）',
-    allStagesUnlocked: '全97ステージ解放済み · 第1〜6幕 & 3D聖域',
+    unlockAll: '全ステージを解放（第1〜7幕 & 3Dプレビュー）',
+    allStagesUnlocked: '全105ステージ解放済み · 第1〜7幕 & 3D聖域',
     titleScreen: 'タイトル画面',
     earned: '獲得済',
     perfect: 'ノーミス',
@@ -3258,6 +3549,7 @@ const JA: TranslationBundle = {
       domain: '領域',
       anomaly: '異変',
       singularity: '特異点',
+      fold: '折り',
     },
     tabSanctuary: '3D聖域',
     tabBadges: 'バッジ',
@@ -3311,6 +3603,14 @@ const JA: TranslationBundle = {
           '消去を修正へと変え、ドットは5つの軸すべてを12の特異点で織り上げる。',
         milestone: '12の調和特異点 · 第5軸の神化',
       },
+      act_7: {
+        actNumber: '第7幕',
+        title: '折りたたまれたキャンバス',
+        unitLabel: '折り',
+        summary:
+          '読者の余白で、ドットは紙面そのものを折り畳み空間の谷間を架橋する。',
+        milestone: '8つの折り紙ステージ · キャンバスの達人',
+      },
     },
     completeBanners: {
       creator: {
@@ -3345,8 +3645,14 @@ const JA: TranslationBundle = {
       },
       fifth_axis: {
         eyebrow: '第6幕クリア · 第5軸の設計者',
-        title: '全97次元ステージの完全調和',
-        body: 'フラットタウンの最初の四角から第5軸の特異点まで、ドットはすべての次元を調和させました。',
+        title: '第7幕解放 · 折りたたまれたキャンバス',
+        body: '5つの次元を調和させたドットは、紙そのものを折れることを発見。第7幕の8ステージが開かれます。',
+        primaryBtn: '第7幕を開始 · 折り 1 / 8',
+      },
+      folded_canvas: {
+        eyebrow: '第7幕クリア · キャンバスの達人',
+        title: '全105ステージ完全踏破',
+        body: 'フラットタウンの最初の四角から折り紙空間まで、ドットは創造のすべてを極めました。',
         primaryBtn: '3D聖域を再訪',
       },
     },
@@ -3440,6 +3746,9 @@ const JA: TranslationBundle = {
     footerNote: 'ステージごとに上位5つの記録をローカル保存',
     confirmClear: '削除を確定',
     clearTimes: '記録を消去',
+    localTab: 'ローカル Top 5',
+    globalTab: 'グローバル記録',
+    raceGhost: 'ゴースト対戦',
   },
   controls: {
     kickerPrefix: '入力カスタマイズ',
@@ -3474,6 +3783,34 @@ const JA: TranslationBundle = {
     tamperMessage:
       '未認証のルーメンやアイテム変更を検出し、データを保護しました。',
     dismiss: '閉じる',
+  },
+  photoMode: {
+    title: 'フォトモード',
+    pauseBtn: 'フォトモード',
+    hint3D: 'ドラッグで回転・ホイールで拡大',
+    hint2D: '画面静止中・フィルターとズームを調整',
+    filtersLabel: '写真フィルター',
+    filterOriginal: 'オリジナル',
+    filterVintageInk: 'ヴィンテージインク',
+    filterChromatic: '色収差プリズム',
+    filterInkPrism: 'インク＋プリズム',
+    intensityLabel: 'フィルター強度',
+    vignetteLabel: '周辺減光',
+    zoomLabel: 'ズーム',
+    stampLabel: 'ステージ刻印',
+    captureBtn: '撮影',
+    hideUi: 'UIを隠す',
+    showUi: 'UIを表示',
+    resetView: '視点をリセット',
+    backToPause: 'ポーズに戻る',
+    saveLatest: 'PNG保存',
+    collapseControls: 'パネルを閉じる',
+    expandControls: 'フォト設定',
+    previewTitle: '撮影した瞬間',
+    deleteShot: '削除',
+    copyImage: '画像をコピー',
+    copied: 'コピー済み！',
+    downloadPng: 'PNGをダウンロード',
   },
 };
 

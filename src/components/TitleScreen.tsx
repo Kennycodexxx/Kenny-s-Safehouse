@@ -11,6 +11,7 @@ import {
   isAscendedSovereignSkin,
   isDarkCoreSovereignSkin,
 } from '../game/skins';
+import { renderSovereignRings2D } from '../game/sovereignRings';
 import { createSovereignAuraController } from '../game/sovereignAuraShader';
 import { useTranslation } from '../game/i18n';
 import type { GameDifficulty } from '../game/types';
@@ -37,6 +38,8 @@ interface TitleScreenProps {
   onOpenChapters: () => void;
   onOpenLeaderboard: () => void;
   onOpenControls: () => void;
+  onOpenWorkshop?: () => void;
+  onOpenBossRush?: () => void;
 }
 
 const DIFFICULTY_OPTIONS: GameDifficulty[] = ['easy', 'normal', 'hard'];
@@ -273,6 +276,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenChapters,
   onOpenLeaderboard,
   onOpenControls,
+  onOpenWorkshop,
+  onOpenBossRush,
 }) => {
   const { t, languageInfo } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1380,46 +1385,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         }
 
         const spin = prefersReducedMotion ? 0.6 : t * 1.45;
-        ctx.save();
-        ctx.translate(dot.x, dot.y);
-        ctx.strokeStyle = sovereignAuraPal.particleColors[1];
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 20, 4.5, spin, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = sovereignAuraPal.particleColors[0];
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.ellipse(
-          0,
-          0,
-          17.5,
-          3.8,
-          -spin * 1.35 + Math.PI * 0.25,
-          0,
-          Math.PI * 2,
-        );
-        ctx.stroke();
-
-        ctx.fillStyle = sovereignAuraPal.particleColors[0];
-        for (let k = 0; k < 4; k++) {
-          const ka = spin * 1.2 + (k * Math.PI) / 2;
-          const kx = Math.cos(ka) * 20;
-          const ky = Math.sin(ka) * 20;
-          ctx.save();
-          ctx.translate(kx, ky);
-          ctx.rotate(ka + Math.PI * 0.25);
-          ctx.beginPath();
-          ctx.moveTo(0, -2.2);
-          ctx.lineTo(1.3, 0);
-          ctx.lineTo(0, 2.2);
-          ctx.lineTo(-1.3, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.restore();
+        renderSovereignRings2D(ctx, {
+          x: dot.x,
+          y: dot.y,
+          spin,
+          outerRadiusX: 20.5,
+          outerRadiusY: 4.8,
+          innerRadiusX: 18,
+          innerRadiusY: 4.1,
+          sparkOrbitRadius: 20.5,
+          ringAColor: dotPalette?.trailRimColor ?? sovereignAuraPal.particleColors[1],
+          ringBColor: sovereignAuraPal.particleColors[0],
+          sparkColor: sovereignAuraPal.particleColors[0],
+          outerWidth: 2.35,
+          innerWidth: 2.0,
+          sparkSize: 2.75,
+        });
       } else {
         const glow = ctx.createRadialGradient(
           dot.x,
@@ -1651,224 +1632,269 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="relative z-10 min-h-full w-full flex items-center px-5 sm:px-8 lg:px-14 pt-[max(4rem,env(safe-area-inset-top))] pb-[max(5.75rem,env(safe-area-inset-bottom))] pointer-events-none">
           <div
             data-ui-panel="menu"
-          className={`pointer-events-auto w-full max-w-xl lg:max-w-[445px] mx-auto lg:mx-0 flex flex-col items-start text-left rounded-2xl p-5 sm:p-6 lg:p-7 backdrop-blur-2xl backdrop-saturate-150 border ${
-            isLightBg
-              ? 'bg-gradient-to-br from-white/84 via-sky-50/76 to-cyan-50/70 border-sky-900/15 ring-1 ring-inset ring-white/80 shadow-lg shadow-sky-950/10'
-              : 'bg-gradient-to-br from-sky-100/[0.15] via-cyan-100/[0.07] to-slate-950/55 border-sky-100/25 ring-1 ring-inset ring-white/15 shadow-[0_24px_64px_rgba(3,12,28,0.48)]'
-          }`}
-        >
-          <p
-            className={`text-[11px] sm:text-xs uppercase tracking-[0.24em] font-semibold ${
-              isLightBg ? 'text-sky-700' : 'text-sky-200'
-            }`}
-          >
-            {t.titleScreen.kicker}
-          </p>
-
-          <h1
-            className={`font-display text-4xl sm:text-5xl lg:text-[3.35rem] leading-[1.04] font-semibold tracking-tight mt-2 text-balance ${
+            className={`pointer-events-auto w-full max-w-xl lg:max-w-[460px] mx-auto lg:mx-0 flex flex-col items-start text-left rounded-2xl p-5 sm:p-6 lg:p-7 backdrop-blur-2xl backdrop-saturate-150 border ${
               isLightBg
-                ? 'text-slate-900'
-                : 'text-white drop-shadow-[0_2px_14px_rgba(125,211,252,0.22)]'
+                ? 'bg-gradient-to-br from-white/86 via-sky-50/78 to-cyan-50/72 border-sky-900/15 ring-1 ring-inset ring-white/80 shadow-lg shadow-sky-950/10'
+                : 'bg-gradient-to-br from-sky-100/[0.15] via-cyan-100/[0.07] to-slate-950/55 border-sky-100/25 ring-1 ring-inset ring-white/15 shadow-[0_24px_64px_rgba(3,12,28,0.48)]'
             }`}
           >
-            {t.common.appTitle}
-          </h1>
-
-          <p
-            className={`text-sm leading-relaxed mt-3 max-w-md ${
-              isLightBg ? 'text-slate-700' : 'text-sky-100/85'
-            }`}
-          >
-            {t.titleScreen.synopsis}
-          </p>
-
-          {/* Difficulty Selector */}
-          <div className="mt-5 w-full flex flex-col items-start gap-2">
-            <div
-              role="radiogroup"
-              aria-label={t.titleScreen.difficultyAria}
-              className={`inline-flex items-center gap-1 p-1 rounded-xl border backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-sky-900/5 border-sky-900/12'
-                  : 'bg-white/[0.08] border-sky-100/20'
-              }`}
-            >
-              {DIFFICULTY_OPTIONS.map((opt) => {
-                const cfg = t.titleScreen.difficulties[opt];
-                const active = difficulty === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => onSelectDifficulty(opt)}
-                    className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? isLightBg
-                          ? 'bg-sky-700 text-white font-semibold shadow-sm'
-                          : 'bg-gradient-to-r from-sky-200 via-cyan-100 to-white text-slate-950 font-semibold shadow-sm shadow-cyan-400/25'
-                        : isLightBg
-                          ? 'text-slate-700 hover:text-slate-950 hover:bg-sky-900/8 font-medium'
-                          : 'text-sky-100/80 hover:text-white hover:bg-white/[0.12] font-medium'
-                    }`}
-                  >
-                    {cfg.label}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Header */}
             <p
-              className={`text-xs leading-snug ${
-                isLightBg ? 'text-slate-600' : 'text-sky-100/70'
+              className={`text-[11px] sm:text-xs uppercase tracking-[0.22em] font-semibold ${
+                isLightBg ? 'text-sky-700' : 'text-sky-200'
               }`}
             >
-              {t.titleScreen.difficulties[difficulty].description}
+              {t.titleScreen.kicker}
             </p>
-          </div>
 
-          {/* Dominant Primary Action */}
-          <div className="mt-5 w-full flex flex-wrap items-center gap-2.5">
-            {hasProgress ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onContinue}
-                  className={`flex-1 min-w-0 sm:min-w-[200px] px-5 min-h-[46px] py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap truncate cursor-pointer shadow-md ${
-                    isLightBg
-                      ? 'bg-sky-700 hover:bg-sky-600 text-white shadow-sky-900/15'
-                      : 'bg-gradient-to-r from-sky-300 via-cyan-200 to-sky-100 hover:from-sky-200 hover:via-cyan-100 hover:to-white text-slate-950 shadow-sky-500/25 ring-1 ring-white/55'
-                  }`}
-                >
-                  {t.titleScreen.continueChapter} · {highestChapterLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={onStartNew}
-                  className={`px-4 min-h-[46px] py-2.5 rounded-xl border font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                    isLightBg
-                      ? 'bg-white/60 border-sky-900/20 text-slate-800 hover:bg-white/90'
-                      : 'bg-white/[0.08] border-sky-100/25 text-sky-50 hover:bg-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                  }`}
-                >
-                  {t.titleScreen.newJourney}
-                </button>
-              </>
-            ) : (
+            <h1
+              className={`font-display text-4xl sm:text-5xl lg:text-[3.25rem] leading-[1.04] font-semibold tracking-tight mt-1.5 text-balance ${
+                isLightBg
+                  ? 'text-slate-900'
+                  : 'text-white drop-shadow-[0_2px_14px_rgba(125,211,252,0.22)]'
+              }`}
+            >
+              {t.common.appTitle}
+            </h1>
+
+            <p
+              className={`text-sm leading-relaxed mt-2.5 max-w-md ${
+                isLightBg ? 'text-slate-700' : 'text-sky-100/85'
+              }`}
+            >
+              {t.titleScreen.synopsis}
+            </p>
+
+            {/* Difficulty Selector */}
+            <div className="mt-4 w-full flex flex-col items-start gap-1.5">
+              <div
+                role="radiogroup"
+                aria-label={t.titleScreen.difficultyAria}
+                className={`inline-flex items-center gap-1 p-1 rounded-xl border ${
+                  isLightBg
+                    ? 'bg-sky-900/5 border-sky-900/12'
+                    : 'bg-white/[0.07] border-sky-100/18'
+                }`}
+              >
+                {DIFFICULTY_OPTIONS.map((opt) => {
+                  const cfg = t.titleScreen.difficulties[opt];
+                  const active = difficulty === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onSelectDifficulty(opt)}
+                      className={`px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        active
+                          ? isLightBg
+                            ? 'bg-sky-700 text-white font-semibold shadow-sm'
+                            : 'bg-gradient-to-r from-sky-200 via-cyan-100 to-white text-slate-950 font-semibold shadow-sm shadow-cyan-400/25'
+                          : isLightBg
+                            ? 'text-slate-700 hover:text-slate-950 hover:bg-sky-900/8 font-medium'
+                            : 'text-sky-100/80 hover:text-white hover:bg-white/[0.12] font-medium'
+                      }`}
+                    >
+                      {cfg.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p
+                className={`text-xs leading-snug ${
+                  isLightBg ? 'text-slate-600' : 'text-sky-100/70'
+                }`}
+              >
+                {t.titleScreen.difficulties[difficulty].description}
+              </p>
+            </div>
+
+            {/* Group 1: Campaign Play Focus */}
+            <div className="mt-5 w-full flex flex-col gap-2">
               <button
                 type="button"
-                onClick={onStartNew}
-                className={`flex-1 min-w-0 sm:min-w-[200px] px-6 min-h-[46px] py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-md ${
+                onClick={hasProgress ? onContinue : onStartNew}
+                className={`w-full px-5 min-h-[46px] py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap truncate cursor-pointer shadow-md ${
                   isLightBg
                     ? 'bg-sky-700 hover:bg-sky-600 text-white shadow-sky-900/15'
                     : 'bg-gradient-to-r from-sky-300 via-cyan-200 to-sky-100 hover:from-sky-200 hover:via-cyan-100 hover:to-white text-slate-950 shadow-sky-500/25 ring-1 ring-white/55'
                 }`}
               >
-                {t.titleScreen.startJourney}
+                {hasProgress
+                  ? `${t.titleScreen.continueChapter} · ${highestChapterLabel}`
+                  : t.titleScreen.startJourney}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onWatchIntro}
-              className={`px-4 min-h-[46px] py-2.5 rounded-xl border font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-white/60 border-sky-900/15 text-slate-700 hover:bg-white/90'
-                  : 'bg-white/[0.07] border-sky-100/22 text-sky-50 hover:bg-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-              }`}
-            >
-              {t.titleScreen.storyIntro}
-            </button>
-          </div>
 
-          {/* Structured Secondary Navigation */}
-          <div className="mt-3 w-full flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenChapters}
-              className={`px-3.5 min-h-[40px] py-2 rounded-lg border font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-white/55 border-sky-900/15 text-slate-700 hover:bg-white/85'
-                  : 'bg-white/[0.07] border-sky-100/22 text-sky-50 hover:bg-white/[0.15]'
-              }`}
-            >
-              {t.titleScreen.chapters}
-            </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenChapters}
+                  className={`flex-1 min-w-[92px] px-3 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.chapters}
+                </button>
+                <button
+                  type="button"
+                  onClick={onWatchIntro}
+                  className={`flex-1 min-w-[92px] px-3 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.storyIntro}
+                </button>
+                {hasProgress && (
+                  <button
+                    type="button"
+                    onClick={onStartNew}
+                    className={`flex-1 min-w-[92px] px-3 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isLightBg
+                        ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                        : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                    }`}
+                  >
+                    {t.titleScreen.newJourney}
+                  </button>
+                )}
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={onOpenQuests}
-              className={`px-3.5 min-h-[40px] py-2 rounded-lg border font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-teal-50/70 border-teal-700/25 text-teal-800 hover:bg-teal-100/80'
-                  : 'bg-teal-300/[0.09] border-teal-200/30 text-teal-100 hover:bg-teal-300/[0.18]'
+            {/* Group 2: Modes & Community */}
+            <div
+              className={`mt-4 pt-3.5 w-full border-t ${
+                isLightBg ? 'border-sky-900/12' : 'border-sky-100/15'
               }`}
             >
-              {t.titleScreen.dailyQuests}{' '}
-              <span className="font-mono tabular-nums text-xs opacity-85">
-                ({dailyQuestsCompleted}/3)
-              </span>
-            </button>
+              <p
+                className={`text-xs font-medium mb-2 ${
+                  isLightBg ? 'text-slate-600' : 'text-sky-100/70'
+                }`}
+              >
+                {t.titleScreen.groupModes}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onOpenBossRush && (
+                  <button
+                    type="button"
+                    onClick={onOpenBossRush}
+                    className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isLightBg
+                        ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                        : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                    }`}
+                  >
+                    {t.titleScreen.bossRushDaily}
+                  </button>
+                )}
+                {onOpenWorkshop && (
+                  <button
+                    type="button"
+                    onClick={onOpenWorkshop}
+                    className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isLightBg
+                        ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                        : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                    }`}
+                  >
+                    {t.titleScreen.workshop}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboard}
+                  className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.leaderboard}
+                </button>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={onOpenShop}
-              className={`px-3.5 min-h-[40px] py-2 rounded-lg border font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-sky-50/75 border-sky-700/25 text-sky-800 hover:bg-sky-100/85'
-                  : 'bg-sky-300/[0.10] border-sky-200/35 text-sky-100 hover:bg-sky-300/[0.20]'
+            {/* Group 3: Progress & Setup */}
+            <div
+              className={`mt-4 pt-3.5 w-full border-t ${
+                isLightBg ? 'border-sky-900/12' : 'border-sky-100/15'
               }`}
             >
-              {t.titleScreen.skinShop}
-            </button>
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <p
+                  className={`text-xs font-medium ${
+                    isLightBg ? 'text-slate-600' : 'text-sky-100/70'
+                  }`}
+                >
+                  {t.titleScreen.groupProgress}
+                </p>
+                <span
+                  className={`text-xs font-mono tabular-nums font-medium whitespace-nowrap ${
+                    isLightBg ? 'text-sky-700' : 'text-cyan-200'
+                  }`}
+                >
+                  {t.titleScreen.walletPrefix}: {lumenBalance.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenQuests}
+                  className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.dailyQuests}{' '}
+                  <span className="font-mono tabular-nums text-xs opacity-80">
+                    ({dailyQuestsCompleted}/3)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenShop}
+                  className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.skinShop}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenControls}
+                  className={`px-3.5 min-h-[38px] py-1.5 rounded-lg font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isLightBg
+                      ? 'bg-sky-900/[0.06] text-slate-800 hover:bg-sky-900/[0.12]'
+                      : 'bg-white/[0.07] text-sky-50 hover:bg-white/[0.15]'
+                  }`}
+                >
+                  {t.titleScreen.controls}
+                </button>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={onOpenLeaderboard}
-              className={`px-3.5 min-h-[40px] py-2 rounded-lg border font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
+            {/* Quiet desktop-only keyboard shortcut reminder */}
+            <div
+              className={`hidden md:flex mt-4 pt-3 w-full border-t flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] ${
                 isLightBg
-                  ? 'bg-white/55 border-sky-900/15 text-slate-700 hover:bg-white/85'
-                  : 'bg-white/[0.07] border-sky-100/22 text-sky-50 hover:bg-white/[0.15]'
+                  ? 'border-sky-900/10 text-slate-500'
+                  : 'border-sky-100/10 text-sky-100/60'
               }`}
             >
-              {t.titleScreen.leaderboard}
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenControls}
-              className={`px-3.5 min-h-[40px] py-2 rounded-lg border font-medium text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer backdrop-blur-md ${
-                isLightBg
-                  ? 'bg-indigo-50/70 border-indigo-700/25 text-indigo-800 hover:bg-indigo-100/80'
-                  : 'bg-indigo-300/[0.09] border-indigo-200/30 text-indigo-100 hover:bg-indigo-300/[0.18]'
-              }`}
-            >
-              {t.titleScreen.controls}
-            </button>
-          </div>
-
-          {/* Unboxed Wallet & Controls Metadata */}
-          <div
-            className={`mt-5 pt-4 w-full border-t flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs ${
-              isLightBg
-                ? 'border-sky-900/12 text-slate-600'
-                : 'border-sky-100/15 text-sky-100/75'
-            }`}
-          >
-            <span
-              className={`font-mono tabular-nums font-medium ${
-                isLightBg ? 'text-sky-700' : 'text-cyan-200'
-              }`}
-            >
-              {t.titleScreen.walletPrefix}: {lumenBalance.toLocaleString(languageInfo.bcp47)} {t.common.lumens}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{t.titleScreen.moveLabel}: {moveKeysLabel}</span>
-            <span aria-hidden="true">·</span>
-            <span>{t.titleScreen.jumpLabel}: {jumpKeysLabel}</span>
-            <span aria-hidden="true">·</span>
-            <span>{t.titleScreen.phaseLabel}: {phaseKeysLabel}</span>
-          </div>
+              <span>{t.titleScreen.moveLabel}: {moveKeysLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.titleScreen.jumpLabel}: {jumpKeysLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.titleScreen.phaseLabel}: {phaseKeysLabel}</span>
+            </div>
           </div>
         </div>
       )}

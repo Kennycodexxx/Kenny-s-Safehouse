@@ -543,6 +543,52 @@ export function sanitizeAndAuditProgress(
     return int ? Math.floor(clamped) : clamped;
   };
 
+  const safeShards = Array.isArray(parsed.sanctuaryShards)
+    ? Array.from(
+        new Set(
+          parsed.sanctuaryShards.filter(
+            (s): s is string =>
+              typeof s === 'string' &&
+              (s === 'shard_1' || s === 'shard_2' || s === 'shard_3'),
+          ),
+        ),
+      ).slice(0, 3)
+    : [];
+
+  const safeDailyBests: Record<string, { timeMs: number; deaths: number }> = {};
+  if (
+    parsed.dailyTrialBests &&
+    typeof parsed.dailyTrialBests === 'object' &&
+    !Array.isArray(parsed.dailyTrialBests)
+  ) {
+    for (const [dk, entry] of Object.entries(parsed.dailyTrialBests)) {
+      if (
+        isSafeObjectKey(dk) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(dk) &&
+        entry &&
+        typeof entry === 'object' &&
+        typeof entry.timeMs === 'number' &&
+        Number.isFinite(entry.timeMs) &&
+        entry.timeMs > 0 &&
+        typeof entry.deaths === 'number' &&
+        Number.isFinite(entry.deaths) &&
+        entry.deaths >= 0
+      ) {
+        safeDailyBests[dk] = {
+          timeMs: Math.min(3600000, Math.round(entry.timeMs)),
+          deaths: Math.min(10000, Math.floor(entry.deaths)),
+        };
+      }
+    }
+  }
+
+  const safeBossRushBestMs =
+    typeof parsed.bossRushBestMs === 'number' &&
+    Number.isFinite(parsed.bossRushBestMs) &&
+    parsed.bossRushBestMs > 0
+      ? Math.min(3600000, Math.round(parsed.bossRushBestMs))
+      : undefined;
+
   const progress: JourneyProgress = {
     highestUnlockedChapter: clampNum(
       parsed.highestUnlockedChapter,
@@ -582,6 +628,9 @@ export function sanitizeAndAuditProgress(
     powerUpInventory: verifiedPowerUps,
     equippedStartingPowerUp: finalSafeStartingPowerUp,
     dailyQuests: questAudit.nextState,
+    ...(safeBossRushBestMs !== undefined ? { bossRushBestMs: safeBossRushBestMs } : {}),
+    ...(safeShards.length > 0 ? { sanctuaryShards: safeShards } : {}),
+    ...(Object.keys(safeDailyBests).length > 0 ? { dailyTrialBests: safeDailyBests } : {}),
   };
 
   return {

@@ -1,10 +1,19 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  encodeLevelShareCode,
+  sanitizeCustomDraft,
+  STARTER_WORKSHOP_DRAFTS,
+  type WorkshopLevelRecord,
+} from './src/game/customLevels.ts';
+import { isValidDateKey } from './src/game/dailyTrial.ts';
+import type { ChapterReplayData, ReplayFrameTuple } from './src/game/replay.ts';
 import {
   applyDailyQuestEvent,
   getTodayDateKey,
@@ -86,6 +95,363 @@ const MAX_BOOTSTRAPS_PER_IP = 45;
 const MAX_TRACKED_IPS = 4000;
 const sessions = new Map<string, ServerSession>();
 const bootstrapIpWindows = new Map<string, IpRateWindow>();
+const communityIpWindows = new Map<string, IpRateWindow>();
+const COMMUNITY_MUTATION_WINDOW_MS = 60_000;
+const MAX_COMMUNITY_MUTATIONS_PER_IP = 30;
+const MAX_COMMUNITY_WORKSHOP_LEVELS = 100;
+const MAX_GLOBAL_LEADERBOARD_PER_STAGE = 10;
+const COMMUNITY_STORE_PATH = path.join(
+  os.tmpdir(),
+  'dot_ascension_community_v1.json',
+);
+
+interface ServerGlobalRunEntry {
+  id: string;
+  stageKey: string;
+  playerName: string;
+  durationMs: number;
+  deaths: number;
+  score: number;
+  recordedAt: number;
+  hasReplay: boolean;
+  replay?: ChapterReplayData | null;
+}
+
+interface CommunityStoreState {
+  version: 1;
+  workshopLevels: WorkshopLevelRecord[];
+  leaderboards: Record<string, ServerGlobalRunEntry[]>;
+}
+
+function isSafeCommunityKey(key: string): boolean {
+  return key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+}
+
+function sanitizePlayerName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Traveler';
+  const cleaned = raw
+    .replace(/[<>\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 24);
+  return cleaned.length > 0 ? cleaned : 'Traveler';
+}
+
+function isValidCommunityStageKey(raw: unknown): raw is string {
+  return (
+    typeof raw === 'string' &&
+    isSafeCommunityKey(raw) &&
+    /^(stage_(10[0-4]|[1-9]?[0-9])|daily:\d{4}-\d{2}-\d{2}|workshop:[a-zA-Z0-9_-]{3,48}|boss_rush:(none|glass_ink|hyper_pace|folded_arena))$/.test(
+      raw,
+    )
+  );
+}
+
+function sanitizeCommunityReplay(
+  raw: unknown,
+  stageIndexFallback = 0,
+): ChapterReplayData | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (!Array.isArray(r.frames) || r.frames.length < 2 || r.frames.length > 900) {
+    return null;
+  }
+  const cleanFrames: ReplayFrameTuple[] = [];
+  for (const frame of r.frames) {
+    if (!Array.isArray(frame) || frame.length !== 8) return null;
+    if (
+      !frame.every(
+        (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 5000000,
+      )
+    ) {
+      return null;
+    }
+    cleanFrames.push([
+      Math.max(0, Math.round(frame[0])),
+      Number(frame[1].toFixed(1)),
+      Number(frame[2].toFixed(1)),
+      Number(frame[3].toFixed(1)),
+      Number(frame[4].toFixed(1)),
+      Math.max(30, Math.min(250, Math.round(frame[5]))),
+      Math.max(30, Math.min(250, Math.round(frame[6]))),
+      Math.round(frame[7]) | 0,
+    ]);
+  }
+  const durationSeconds =
+    typeof r.durationSeconds === 'number' &&
+    Number.isFinite(r.durationSeconds) &&
+    r.durationSeconds > 0
+      ? Math.min(3600, Number(r.durationSeconds.toFixed(2)))
+      : Math.max(1, Number((cleanFrames[cleanFrames.length - 1][0] / 1000).toFixed(2)));
+  const deaths =
+    typeof r.deaths === 'number' && Number.isFinite(r.deaths) && r.deaths >= 0
+      ? Math.min(10000, Math.floor(r.deaths))
+      : 0;
+  const score =
+    typeof r.score === 'number' && Number.isFinite(r.score) && r.score >= 0
+      ? Math.min(MAX_PLAUSIBLE_STAGE_SCORE, Math.floor(r.score))
+      : 0;
+  return {
+    version: 1,
+    entryId:
+      typeof r.entryId === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(r.entryId)
+        ? r.entryId
+        : `ghost_${Date.now().toString(36)}`,
+    recordedAt:
+      typeof r.recordedAt === 'number' && Number.isFinite(r.recordedAt) && r.recordedAt > 0
+        ? Math.floor(r.recordedAt)
+        : Date.now(),
+    chapterIndex:
+      typeof r.chapterIndex === 'number' && Number.isInteger(r.chapterIndex)
+        ? Math.max(0, Math.min(9999, r.chapterIndex))
+        : stageIndexFallback,
+    durationSeconds,
+    deaths,
+    score,
+    difficulty:
+      r.difficulty === 'easy' || r.difficulty === 'hard' ? r.difficulty : 'normal',
+    equippedDotSkin: null,
+    equippedBgSkin: null,
+    initiallyCollectedIds: [],
+    frames: cleanFrames,
+    events: [],
+  };
+}
+
+function buildStarterCommunityStore(): CommunityStoreState {
+  const workshopLevels: WorkshopLevelRecord[] = STARTER_WORKSHOP_DRAFTS.map(
+    (draft, idx) => ({
+      id: draft.id,
+      shareCode: encodeLevelShareCode(draft),
+      draft,
+      plays: 42 - idx * 9,
+      likes: 18 - idx * 4,
+      createdAt: draft.updatedAt,
+      isStarter: true,
+    }),
+  );
+
+  // Seed a clean starter Ghost Replay for Stage 1 (stage_0) so Ghost Racing works immediately
+  const stage0Frames: ReplayFrameTuple[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const t = i * 420;
+    const progress = i / 40;
+    const x = Math.round(110 + progress * 2250);
+    const y = Math.round(520 - Math.sin(progress * Math.PI * 5) * 65 - progress * 45);
+    stage0Frames.push([t, x, y, 220, 0, 100, 100, 5]);
+  }
+  const stage0Ghost: ChapterReplayData = {
+    version: 1,
+    entryId: 'starter_ghost_stage0',
+    recordedAt: 1760000000000,
+    chapterIndex: 0,
+    durationSeconds: 16.8,
+    deaths: 0,
+    score: 525,
+    difficulty: 'normal',
+    equippedDotSkin: null,
+    equippedBgSkin: null,
+    initiallyCollectedIds: [],
+    frames: stage0Frames,
+    events: [],
+  };
+
+  const leaderboards: Record<string, ServerGlobalRunEntry[]> = Object.create(null);
+  leaderboards['stage_0'] = [
+    {
+      id: 'seed_s0_1',
+      stageKey: 'stage_0',
+      playerName: 'Line (Archivist)',
+      durationMs: 16800,
+      deaths: 0,
+      score: 525,
+      recordedAt: 1760000000000,
+      hasReplay: true,
+      replay: stage0Ghost,
+    },
+    {
+      id: 'seed_s0_2',
+      stageKey: 'stage_0',
+      playerName: 'Vex',
+      durationMs: 21450,
+      deaths: 0,
+      score: 450,
+      recordedAt: 1760000100000,
+      hasReplay: false,
+      replay: null,
+    },
+  ];
+  leaderboards['stage_97'] = [
+    {
+      id: 'seed_s97_1',
+      stageKey: 'stage_97',
+      playerName: 'Vellum',
+      durationMs: 24900,
+      deaths: 0,
+      score: 625,
+      recordedAt: 1760000200000,
+      hasReplay: false,
+      replay: null,
+    },
+  ];
+
+  return {
+    version: 1,
+    workshopLevels,
+    leaderboards,
+  };
+}
+
+function loadCommunityStore(): CommunityStoreState {
+  const starter = buildStarterCommunityStore();
+  try {
+    if (!fs.existsSync(COMMUNITY_STORE_PATH)) {
+      persistCommunityStore(starter);
+      return starter;
+    }
+    const raw = fs.readFileSync(COMMUNITY_STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<CommunityStoreState>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return starter;
+    }
+
+    const workshopLevels: WorkshopLevelRecord[] = [];
+    const seenIds = new Set<string>();
+    if (Array.isArray(parsed.workshopLevels)) {
+      for (const item of parsed.workshopLevels.slice(0, MAX_COMMUNITY_WORKSHOP_LEVELS)) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const cleanDraft = sanitizeCustomDraft((item as WorkshopLevelRecord).draft);
+        if (!cleanDraft || seenIds.has(cleanDraft.id)) continue;
+        seenIds.add(cleanDraft.id);
+        workshopLevels.push({
+          id: cleanDraft.id,
+          shareCode: encodeLevelShareCode(cleanDraft),
+          draft: cleanDraft,
+          plays:
+            typeof (item as WorkshopLevelRecord).plays === 'number'
+              ? Math.max(0, Math.min(1000000, Math.floor((item as WorkshopLevelRecord).plays)))
+              : 0,
+          likes:
+            typeof (item as WorkshopLevelRecord).likes === 'number'
+              ? Math.max(0, Math.min(1000000, Math.floor((item as WorkshopLevelRecord).likes)))
+              : 0,
+          createdAt:
+            typeof (item as WorkshopLevelRecord).createdAt === 'number'
+              ? Math.floor((item as WorkshopLevelRecord).createdAt)
+              : cleanDraft.updatedAt,
+          isStarter: Boolean((item as WorkshopLevelRecord).isStarter),
+        });
+      }
+    }
+    for (const s of starter.workshopLevels) {
+      if (!seenIds.has(s.id)) {
+        workshopLevels.push(s);
+        seenIds.add(s.id);
+      }
+    }
+
+    const leaderboards: Record<string, ServerGlobalRunEntry[]> = Object.create(null);
+    if (
+      parsed.leaderboards &&
+      typeof parsed.leaderboards === 'object' &&
+      !Array.isArray(parsed.leaderboards)
+    ) {
+      for (const [k, arr] of Object.entries(parsed.leaderboards)) {
+        if (!isValidCommunityStageKey(k) || !Array.isArray(arr)) continue;
+        const cleanEntries: ServerGlobalRunEntry[] = [];
+        for (const e of arr.slice(0, MAX_GLOBAL_LEADERBOARD_PER_STAGE)) {
+          if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
+          const rec = e as Partial<ServerGlobalRunEntry>;
+          if (
+            typeof rec.id !== 'string' ||
+            !/^[a-zA-Z0-9_-]{3,48}$/.test(rec.id) ||
+            typeof rec.durationMs !== 'number' ||
+            !Number.isFinite(rec.durationMs) ||
+            rec.durationMs < 800 ||
+            rec.durationMs > 3600000
+          ) {
+            continue;
+          }
+          const cleanReplay = rec.replay ? sanitizeCommunityReplay(rec.replay) : null;
+          cleanEntries.push({
+            id: rec.id,
+            stageKey: k,
+            playerName: sanitizePlayerName(rec.playerName),
+            durationMs: Math.round(rec.durationMs),
+            deaths:
+              typeof rec.deaths === 'number' && Number.isFinite(rec.deaths)
+                ? Math.max(0, Math.min(10000, Math.floor(rec.deaths)))
+                : 0,
+            score:
+              typeof rec.score === 'number' && Number.isFinite(rec.score)
+                ? Math.max(0, Math.min(MAX_PLAUSIBLE_STAGE_SCORE, Math.floor(rec.score)))
+                : 0,
+            recordedAt:
+              typeof rec.recordedAt === 'number' && Number.isFinite(rec.recordedAt)
+                ? Math.floor(rec.recordedAt)
+                : Date.now(),
+            hasReplay: Boolean(cleanReplay),
+            replay: cleanReplay,
+          });
+        }
+        if (cleanEntries.length > 0) {
+          leaderboards[k] = cleanEntries;
+        }
+      }
+    }
+    for (const [k, seedEntries] of Object.entries(starter.leaderboards)) {
+      if (!leaderboards[k] || leaderboards[k].length === 0) {
+        leaderboards[k] = seedEntries;
+      }
+    }
+
+    return {
+      version: 1,
+      workshopLevels,
+      leaderboards,
+    };
+  } catch {
+    return starter;
+  }
+}
+
+function persistCommunityStore(store: CommunityStoreState): void {
+  try {
+    const tmpPath = `${COMMUNITY_STORE_PATH}.tmp.${process.pid}.${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, COMMUNITY_STORE_PATH);
+  } catch {
+    // Non-fatal if tmpdir is read-only
+  }
+}
+
+function checkCommunityMutationRateLimit(req: Request): boolean {
+  const now = Date.now();
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+  if (communityIpWindows.size >= MAX_TRACKED_IPS) {
+    for (const [k, entry] of communityIpWindows.entries()) {
+      if (now - entry.windowStartAt > COMMUNITY_MUTATION_WINDOW_MS) {
+        communityIpWindows.delete(k);
+      }
+    }
+  }
+  let entry = communityIpWindows.get(ip);
+  if (!entry || now - entry.windowStartAt > COMMUNITY_MUTATION_WINDOW_MS) {
+    entry = { windowStartAt: now, count: 0 };
+    communityIpWindows.set(ip, entry);
+  }
+  entry.count += 1;
+  return entry.count <= MAX_COMMUNITY_MUTATIONS_PER_IP;
+}
+
+function sortGlobalRuns(entries: ServerGlobalRunEntry[]): ServerGlobalRunEntry[] {
+  return [...entries].sort((a, b) => {
+    if (a.durationMs !== b.durationMs) return a.durationMs - b.durationMs;
+    if (a.deaths !== b.deaths) return a.deaths - b.deaths;
+    return a.recordedAt - b.recordedAt;
+  });
+}
+
+const communityStore = loadCommunityStore();
 
 function signEconomyState(progress: JourneyProgress): string {
   const payload = buildEconomySealPayload(progress);
@@ -372,7 +738,7 @@ async function startServer() {
     res.setHeader('Pragma', 'no-cache');
     next();
   });
-  app.use('/api', express.json({ limit: '64kb' }));
+  app.use('/api', express.json({ limit: '192kb' }));
   app.use('/api', verifySameOriginOnMutation);
 
   app.post('/api/economy/session', (req, res) => {
@@ -1057,6 +1423,201 @@ async function startServer() {
       });
     },
   );
+
+  // --- Community Workshop, Global Leaderboards, Ghost Racing & Daily Trial Routes ---
+
+  app.get('/api/workshop/levels', (_req, res) => {
+    const sorted = [...communityStore.workshopLevels].sort((a, b) => {
+      if (b.likes !== a.likes) return b.likes - a.likes;
+      return b.createdAt - a.createdAt;
+    });
+    res.json({ levels: sorted });
+  });
+
+  app.post('/api/workshop/levels', (req, res) => {
+    if (!checkCommunityMutationRateLimit(req)) {
+      res.status(429).json({ error: 'Too many Workshop submissions. Please wait a moment.' });
+      return;
+    }
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as { draft?: unknown })
+        : {};
+    const cleanDraft = sanitizeCustomDraft(body.draft);
+    if (!cleanDraft || cleanDraft.items.length < 1) {
+      res.status(400).json({ error: 'Blueprint must include at least one placed element.' });
+      return;
+    }
+    const publishedId = `ws_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const storedDraft = { ...cleanDraft, id: publishedId, updatedAt: Date.now() };
+    const record: WorkshopLevelRecord = {
+      id: publishedId,
+      shareCode: encodeLevelShareCode(storedDraft),
+      draft: storedDraft,
+      plays: 0,
+      likes: 0,
+      createdAt: Date.now(),
+      isStarter: false,
+    };
+
+    const userLevels = communityStore.workshopLevels.filter((l) => !l.isStarter);
+    const starterLevels = communityStore.workshopLevels.filter((l) => l.isStarter);
+    const cappedUsers = [record, ...userLevels].slice(
+      0,
+      Math.max(1, MAX_COMMUNITY_WORKSHOP_LEVELS - starterLevels.length),
+    );
+    communityStore.workshopLevels = [...cappedUsers, ...starterLevels];
+    persistCommunityStore(communityStore);
+
+    res.status(201).json({ level: record });
+  });
+
+  app.post('/api/workshop/levels/:id/like', (req, res) => {
+    if (!checkCommunityMutationRateLimit(req)) {
+      res.status(429).json({ error: 'Rate limit exceeded.' });
+      return;
+    }
+    const levelId = req.params.id;
+    if (!/^[a-zA-Z0-9_-]{3,48}$/.test(levelId)) {
+      res.status(400).json({ error: 'Invalid blueprint ID.' });
+      return;
+    }
+    const found = communityStore.workshopLevels.find((l) => l.id === levelId);
+    if (!found) {
+      res.status(404).json({ error: 'Blueprint not found.' });
+      return;
+    }
+    found.likes = Math.min(1_000_000, found.likes + 1);
+    persistCommunityStore(communityStore);
+    res.json({ id: found.id, likes: found.likes });
+  });
+
+  app.get('/api/leaderboard/global', (req, res) => {
+    const stageKey = req.query.stageKey;
+    if (!isValidCommunityStageKey(stageKey)) {
+      res.status(400).json({ error: 'Invalid stageKey parameter.' });
+      return;
+    }
+    const entries = communityStore.leaderboards[stageKey] ?? [];
+    res.json({ stageKey, entries });
+  });
+
+  app.post('/api/leaderboard/global', (req, res) => {
+    if (!checkCommunityMutationRateLimit(req)) {
+      res.status(429).json({ error: 'Too many leaderboard submissions. Please wait.' });
+      return;
+    }
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    if (!isValidCommunityStageKey(body.stageKey)) {
+      res.status(400).json({ error: 'Invalid stageKey.' });
+      return;
+    }
+    if (
+      typeof body.durationMs !== 'number' ||
+      !Number.isFinite(body.durationMs) ||
+      body.durationMs < 800 ||
+      body.durationMs > 3_600_000
+    ) {
+      res.status(400).json({ error: 'Invalid run duration.' });
+      return;
+    }
+
+    const cleanReplay = body.replay ? sanitizeCommunityReplay(body.replay) : null;
+    const entry: ServerGlobalRunEntry = {
+      id: `run_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      stageKey: body.stageKey,
+      playerName: sanitizePlayerName(body.playerName),
+      durationMs: Math.round(body.durationMs),
+      deaths:
+        typeof body.deaths === 'number' && Number.isFinite(body.deaths) && body.deaths >= 0
+          ? Math.min(10000, Math.floor(body.deaths))
+          : 0,
+      score:
+        typeof body.score === 'number' && Number.isFinite(body.score) && body.score >= 0
+          ? Math.min(MAX_PLAUSIBLE_STAGE_SCORE, Math.floor(body.score))
+          : 0,
+      recordedAt: Date.now(),
+      hasReplay: Boolean(cleanReplay),
+      replay: cleanReplay,
+    };
+
+    const existing = communityStore.leaderboards[body.stageKey] ?? [];
+    const next = sortGlobalRuns([...existing, entry]).slice(
+      0,
+      MAX_GLOBAL_LEADERBOARD_PER_STAGE,
+    );
+    communityStore.leaderboards[body.stageKey] = next;
+    persistCommunityStore(communityStore);
+
+    res.status(201).json({ stageKey: body.stageKey, entries: next });
+  });
+
+  app.get('/api/daily-trial', (req, res) => {
+    const requestedDate = req.query.dateKey;
+    const dateKey = isValidDateKey(requestedDate) ? requestedDate : getTodayDateKey();
+    const stageKey = `daily:${dateKey}`;
+    const entries = communityStore.leaderboards[stageKey] ?? [];
+    res.json({
+      dateKey,
+      stageKey,
+      entries,
+      bestEntry: entries[0] ?? null,
+    });
+  });
+
+  app.post('/api/daily-trial/submit', (req, res) => {
+    if (!checkCommunityMutationRateLimit(req)) {
+      res.status(429).json({ error: 'Too many daily trial submissions. Please wait.' });
+      return;
+    }
+    const body =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const dateKey = isValidDateKey(body.dateKey) ? body.dateKey : getTodayDateKey();
+    if (
+      typeof body.durationMs !== 'number' ||
+      !Number.isFinite(body.durationMs) ||
+      body.durationMs < 800 ||
+      body.durationMs > 3_600_000
+    ) {
+      res.status(400).json({ error: 'Invalid daily trial duration.' });
+      return;
+    }
+
+    const stageKey = `daily:${dateKey}`;
+    const cleanReplay = body.replay ? sanitizeCommunityReplay(body.replay, 9500) : null;
+    const entry: ServerGlobalRunEntry = {
+      id: `daily_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      stageKey,
+      playerName: sanitizePlayerName(body.playerName),
+      durationMs: Math.round(body.durationMs),
+      deaths:
+        typeof body.deaths === 'number' && Number.isFinite(body.deaths) && body.deaths >= 0
+          ? Math.min(10000, Math.floor(body.deaths))
+          : 0,
+      score:
+        typeof body.score === 'number' && Number.isFinite(body.score) && body.score >= 0
+          ? Math.min(MAX_PLAUSIBLE_STAGE_SCORE, Math.floor(body.score))
+          : 0,
+      recordedAt: Date.now(),
+      hasReplay: Boolean(cleanReplay),
+      replay: cleanReplay,
+    };
+
+    const existing = communityStore.leaderboards[stageKey] ?? [];
+    const next = sortGlobalRuns([...existing, entry]).slice(
+      0,
+      MAX_GLOBAL_LEADERBOARD_PER_STAGE,
+    );
+    communityStore.leaderboards[stageKey] = next;
+    persistCommunityStore(communityStore);
+
+    res.status(201).json({ dateKey, stageKey, entries: next });
+  });
 
   // Explicit JSON body & payload-size error handler (prevents stack trace leaks)
   app.use(

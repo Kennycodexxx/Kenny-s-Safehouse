@@ -30,6 +30,7 @@ import {
   type ShopSkinDef,
   type SkinCategory,
 } from '../game/skins';
+import { renderSovereignRings2D } from '../game/sovereignRings';
 import { useTranslation } from '../game/i18n';
 import type { PowerUpKind } from '../game/types';
 
@@ -268,41 +269,23 @@ const LivePreviewCanvas: React.FC<{
         }
 
         // Twin Sovereign orbital crown rings & 4 cardinal diamond sparks
-        ctx.save();
-        ctx.translate(dotX, dotY);
         const spin = prefersReducedMotion ? 0.35 : t * 1.2;
-        ctx.globalAlpha = 0.88;
-        ctx.strokeStyle =
-          activeDot?.trailRimColor ?? sovereignAuraPal.particleColors[1];
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 19, 4.2, spin, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = sovereignAuraPal.particleColors[0];
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 17, 3.6, -spin * 1.35 + Math.PI * 0.25, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = sovereignAuraPal.particleColors[0];
-        for (let k = 0; k < 4; k++) {
-          const ka = spin * 1.2 + (k * Math.PI) / 2;
-          const kx = Math.cos(ka) * 19.5;
-          const ky = Math.sin(ka) * 19.5;
-          ctx.save();
-          ctx.translate(kx, ky);
-          ctx.rotate(ka + Math.PI * 0.25);
-          ctx.beginPath();
-          ctx.moveTo(0, -2.0);
-          ctx.lineTo(1.2, 0);
-          ctx.lineTo(0, 2.0);
-          ctx.lineTo(-1.2, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-        ctx.restore();
+        renderSovereignRings2D(ctx, {
+          x: dotX,
+          y: dotY,
+          spin,
+          outerRadiusX: 19.5,
+          outerRadiusY: 4.5,
+          innerRadiusX: 17.2,
+          innerRadiusY: 3.9,
+          sparkOrbitRadius: 19.8,
+          ringAColor: activeDot?.trailRimColor ?? sovereignAuraPal.particleColors[1],
+          ringBColor: sovereignAuraPal.particleColors[0],
+          sparkColor: sovereignAuraPal.particleColors[0],
+          outerWidth: 2.3,
+          innerWidth: 1.95,
+          sparkSize: 2.5,
+        });
       } else {
         const halo = ctx.createRadialGradient(dotX, dotY, 3, dotX, dotY, 34);
         halo.addColorStop(0, dotGlow);

@@ -13,6 +13,7 @@ import {
   ACT4_CHAPTERS,
   ACT5_CHAPTERS,
   ACT6_CHAPTERS,
+  ACT7_CHAPTERS,
   CHAPTERS,
   formatStageShortLabel,
   TOTAL_LUMENS,
@@ -37,7 +38,8 @@ interface ChapterOverlayProps {
     | 'ascension'
     | 'sovereign_crown'
     | 'unwritten_margin'
-    | 'fifth_axis';
+    | 'fifth_axis'
+    | 'folded_canvas';
   initialTab?: AtlasTab;
   highestUnlocked: number;
   currentChapterIndex: number;
@@ -61,6 +63,7 @@ interface ChapterOverlayProps {
   onOpenShop?: () => void;
   onOpenChapters?: () => void;
   onOpenControls?: () => void;
+  onOpenPhotoMode?: () => void;
   onOpenLeaderboard: () => void;
   onReturnTitle: () => void;
   onRestartJourney: () => void;
@@ -75,6 +78,7 @@ export type AtlasTab =
   | 'act4'
   | 'act5'
   | 'act6'
+  | 'act7'
   | 'badges';
 
 const TIER_LABEL: Record<AchievementTier, string> = {
@@ -93,6 +97,7 @@ const TIER_CARD_ACCENT: Record<AchievementTier, string> = {
 
 function getTabForStage(stageIndex: number): AtlasTab {
   if (stageIndex === SANCTUARY_STAGE_INDEX) return 'sanctuary';
+  if (stageIndex >= 97) return 'act7';
   if (stageIndex >= 85) return 'act6';
   if (stageIndex >= 73) return 'act5';
   if (stageIndex >= 48) return 'act4';
@@ -139,6 +144,7 @@ const EXPLOSION_PALETTES: Record<CompleteVariant, string[]> = {
   sovereign_crown: ['#34D399', '#FBBF24', '#22D3EE', '#E879F9', '#FFFFFF'],
   unwritten_margin: ['#FB7185', '#F8FAFC', '#F43F5E', '#38BDF8', '#FBBF24'],
   fifth_axis: ['#FDE047', '#C084FC', '#22D3EE', '#FFFFFF', '#FB7185'],
+  folded_canvas: ['#38BDF8', '#FBBF24', '#F8FAFC', '#34D399', '#E879F9'],
 };
 
 const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
@@ -189,7 +195,8 @@ const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
       variant === 'ascension' ||
       variant === 'sovereign_crown' ||
       variant === 'unwritten_margin' ||
-      variant === 'fifth_axis';
+      variant === 'fifth_axis' ||
+      variant === 'folded_canvas';
 
     const spawnBurst = (
       cx: number,
@@ -268,7 +275,8 @@ const ChapterCompleteExplosion: React.FC<{ variant: CompleteVariant }> = ({
     if (
       variant === 'sovereign_crown' ||
       variant === 'unwritten_margin' ||
-      variant === 'fifth_axis'
+      variant === 'fifth_axis' ||
+      variant === 'folded_canvas'
     ) {
       timers.push(
         window.setTimeout(() => {
@@ -453,6 +461,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
   onOpenShop,
   onOpenChapters,
   onOpenControls,
+  onOpenPhotoMode,
   onOpenLeaderboard,
   onReturnTitle,
   onRestartJourney,
@@ -575,6 +584,28 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             >
               {t.chaptersOverlay.resumeJourney}
             </button>
+            {onOpenPhotoMode && (
+              <button
+                type="button"
+                onClick={onOpenPhotoMode}
+                className="w-full py-2.5 px-3 rounded-xl border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-semibold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-4 h-4 shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span>{t.photoMode.pauseBtn}</span>
+              </button>
+            )}
             {onRestartChapter && (
               <button
                 type="button"
@@ -651,6 +682,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
     const isSovereignCrown = completeVariant === 'sovereign_crown';
     const isUnwrittenMargin = completeVariant === 'unwritten_margin';
     const isFifthAxis = completeVariant === 'fifth_axis';
+    const isFoldedCanvas = completeVariant === 'folded_canvas';
     const recentSet = new Set(recentAchievementIds);
     const featuredBadges =
       recentAchievementIds.length > 0
@@ -672,7 +704,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             {banner.body}
           </p>
 
-          {/* 6-Act Saga Roadmap */}
+          {/* 7-Act Saga Roadmap */}
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-left">
             {SAGA_ACTS.map((act, idx) => {
               const highlighted =
@@ -681,11 +713,13 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
                   !isSovereignCrown &&
                   !isUnwrittenMargin &&
                   !isFifthAxis &&
+                  !isFoldedCanvas &&
                   idx === 1) ||
                 (isMonarch && idx === 2) ||
                 (isAscension && idx === 3) ||
                 (isSovereignCrown && idx === 4) ||
-                ((isUnwrittenMargin || isFifthAxis) && idx === 5);
+                (isUnwrittenMargin && idx === 5) ||
+                ((isFifthAxis || isFoldedCanvas) && idx === 6);
               const localizedAct = t.chaptersOverlay.sagaActs[act.id] ?? act;
               return (
                 <div
@@ -784,7 +818,8 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               !isAscension &&
               !isSovereignCrown &&
               !isUnwrittenMargin &&
-              !isFifthAxis && (
+              !isFifthAxis &&
+              !isFoldedCanvas && (
                 <button
                   type="button"
                   onClick={() => onSelectChapter(13)}
@@ -855,6 +890,26 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               <>
                 <button
                   type="button"
+                  onClick={() => onSelectChapter(97)}
+                  className="px-5 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {banner.primaryBtn}
+                </button>
+                {onWatchMonarchFinale && (
+                  <button
+                    type="button"
+                    onClick={onWatchMonarchFinale}
+                    className="px-5 py-2.5 rounded-xl border border-fuchsia-400/45 text-fuchsia-200 hover:bg-fuchsia-500/15 font-medium text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {t.chaptersOverlay.rewatchFinale}
+                  </button>
+                )}
+              </>
+            )}
+            {isFoldedCanvas && (
+              <>
+                <button
+                  type="button"
                   onClick={() => onSelectChapter(SANCTUARY_STAGE_INDEX)}
                   className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
@@ -880,7 +935,8 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               isMonarch ||
               isSovereignCrown ||
               isUnwrittenMargin ||
-              isFifthAxis
+              isFifthAxis ||
+              isFoldedCanvas
                 ? t.chaptersOverlay.continueExploring
                 : t.chaptersOverlay.stayInSanctuary}
             </button>
@@ -918,6 +974,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
         const isAct4 = ch.act === 4;
         const isAct5 = ch.act === 5;
         const isAct6 = ch.act === 6;
+        const isAct7 = ch.act === 7;
         return (
           <button
             key={ch.index}
@@ -927,17 +984,19 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
             className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-colors ${
               unlocked
                 ? active
-                  ? isAct6
-                    ? 'bg-violet-500/20 border-violet-300/60 text-white cursor-pointer'
-                    : isAct5
-                      ? 'bg-rose-500/15 border-rose-400/55 text-white cursor-pointer'
-                      : isAct4
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-white cursor-pointer'
-                        : isAct3
-                          ? 'bg-cyan-500/15 border-cyan-400/50 text-white cursor-pointer'
-                          : ch.act === 2
-                            ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-white cursor-pointer'
-                            : 'bg-amber-500/15 border-amber-400/50 text-white cursor-pointer'
+                  ? isAct7
+                    ? 'bg-sky-500/20 border-sky-300/60 text-white cursor-pointer'
+                    : isAct6
+                      ? 'bg-violet-500/20 border-violet-300/60 text-white cursor-pointer'
+                      : isAct5
+                        ? 'bg-rose-500/15 border-rose-400/55 text-white cursor-pointer'
+                        : isAct4
+                          ? 'bg-emerald-500/15 border-emerald-400/50 text-white cursor-pointer'
+                          : isAct3
+                            ? 'bg-cyan-500/15 border-cyan-400/50 text-white cursor-pointer'
+                            : ch.act === 2
+                              ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-white cursor-pointer'
+                              : 'bg-amber-500/15 border-amber-400/50 text-white cursor-pointer'
                   : 'bg-white/5 border-white/10 text-slate-100 hover:bg-white/10 cursor-pointer'
                 : 'bg-white/[0.02] border-white/5 text-slate-500 cursor-not-allowed'
             }`}
@@ -1182,6 +1241,7 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
               { id: 'act4', label: `${actTabPrefix} IV · 25` },
               { id: 'act5', label: `${actTabPrefix} V · 12` },
               { id: 'act6', label: `${actTabPrefix} VI · 12` },
+              { id: 'act7', label: `${actTabPrefix} VII · 8` },
               {
                 id: 'badges',
                 label: `${t.chaptersOverlay.tabBadges} (${unlockedAchievements.length}/${ACHIEVEMENTS.length})`,
@@ -1260,6 +1320,8 @@ export const ChapterOverlay: React.FC<ChapterOverlayProps> = ({
           {activeTab === 'act5' && renderStageList(ACT5_CHAPTERS)}
 
           {activeTab === 'act6' && renderStageList(ACT6_CHAPTERS)}
+
+          {activeTab === 'act7' && renderStageList(ACT7_CHAPTERS)}
 
           {activeTab === 'badges' && renderBadgesPanel()}
         </div>

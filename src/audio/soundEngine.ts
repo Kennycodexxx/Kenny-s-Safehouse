@@ -58,7 +58,9 @@ export type SoundCueId =
   | 'ink_cast'
   | 'ink_stream'
   | 'seal_shatter'
-  | 'boss_defeat';
+  | 'boss_defeat'
+  | 'photo_shutter'
+  | 'canvas_fold';
 
 export type AmbientTrackId =
   | 'silent'
@@ -70,11 +72,12 @@ export type AmbientTrackId =
   | 'act3_ethereal'
   | 'act4_sovereign'
   | 'act5_unwritten'
-  | 'act6_singularity';
+  | 'act6_singularity'
+  | 'act7_folded';
 
 export interface AmbientTrackContext {
   screen?: GameScreen;
-  act?: 1 | 2 | 3 | 4 | 5 | 6;
+  act?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   visualArchetype?: number;
   stageIndex?: number;
   theme?: Partial<ChapterTheme>;
@@ -100,6 +103,9 @@ export function resolveAmbientTrack(
   }
   if (ctx.stageIndex === 12 || ctx.visualArchetype === 4) {
     return 'sanctuary';
+  }
+  if (ctx.act === 7) {
+    return 'act7_folded';
   }
   if (ctx.act === 6 || ctx.visualArchetype === 10) {
     return 'act6_singularity';
@@ -169,6 +175,8 @@ export const REGISTERED_SOUND_CUES: Record<SoundCueId, SoundCueMetadata> = {
   ink_stream: { id: 'ink_stream', category: 'movement', description: 'Ink-Stream spline conduit glide' },
   seal_shatter: { id: 'seal_shatter', category: 'portal', description: 'Boss or hub seal pylon shatter' },
   boss_defeat: { id: 'boss_defeat', category: 'portal', description: 'Polytope warden defeat chord' },
+  photo_shutter: { id: 'photo_shutter', category: 'ambient', description: 'Photo Mode mechanical shutter capture' },
+  canvas_fold: { id: 'canvas_fold', category: 'movement', description: 'Origami canvas crease fold and unfold snap' },
 };
 
 interface ActiveAmbientInstance {
@@ -1621,6 +1629,102 @@ class SoundEngine {
     });
   }
 
+  public playPhotoShutter(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Crisp mechanical two-blade leaf shutter snap
+    const dur = 0.085;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      const env = Math.pow(1 - i / bufSize, 2.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2400, now);
+    filter.frequency.exponentialRampToValueAtTime(950, now + dur);
+    filter.Q.value = 1.6;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.14, now + 0.006);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // Subtle second curtain release click + luminous archival chime
+    [880, 1318.51].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t0 = now + 0.032 + idx * 0.025;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.045, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.18);
+    });
+  }
+
+  public playCanvasFold(folded: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Crisp paper-crease rustle
+    const dur = 0.11;
+    const bufSize = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.8);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.9;
+    filter.frequency.setValueAtTime(folded ? 1100 : 2100, now);
+    filter.frequency.exponentialRampToValueAtTime(folded ? 2600 : 880, now + dur);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.09, now + 0.01);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // Origami snap fifths
+    const notes = folded ? [392.0, 587.33] : [587.33, 392.0];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t0 = now + idx * 0.03;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.065, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.18);
+    });
+  }
+
   private ensureAmbientMasterGain(ctx: AudioContext): GainNode {
     if (!this.ambientMasterGain) {
       const master = ctx.createGain();
@@ -1745,7 +1849,9 @@ class SoundEngine {
                       ? 920 + warmth * 320 + clampedIntensity * 260
                       : trackId === 'act6_singularity'
                         ? 1440 + warmth * 480 + clampedIntensity * 340
-                        : 580 + warmth * 180;
+                        : trackId === 'act7_folded'
+                          ? 1060 + warmth * 360 + clampedIntensity * 280
+                          : 580 + warmth * 180;
         try {
           this.activeAmbient.toneFilter.frequency.cancelScheduledValues(now);
           this.activeAmbient.toneFilter.frequency.setValueAtTime(
@@ -2348,6 +2454,55 @@ class SoundEngine {
           harmonic.stop(t + 2.4);
         }, 1850);
         intervals.push(chimeId);
+      }
+    } else if (trackId === 'act7_folded') {
+      // Act VII: The Folded Canvas — Crisp Origami Harmonic Pad + Sparse Koto Plucks
+      targetVol = 0.032;
+      toneFilter = ctx.createBiquadFilter();
+      toneFilter.type = 'lowpass';
+      toneFilter.Q.setValueAtTime(1.2, now);
+      toneFilter.frequency.setValueAtTime(
+        1060 + warmth * 360 + stageIntensity * 280,
+        now,
+      );
+      toneFilter.connect(breathGain);
+      nodes.push(toneFilter);
+
+      addOsc('triangle', 146.83, -3, 0.26, toneFilter); // D3
+      addOsc('sine', 220.0, 4, 0.2, toneFilter); // A3
+      addOsc('sine', 329.63, -5, 0.14, toneFilter); // E4
+      addOsc('triangle', 440.0, 5, 0.08, toneFilter); // A4
+      addLfo(0.08, 220, toneFilter.frequency);
+      addLfo(0.06, 0.14, breathGain.gain);
+
+      if (typeof window !== 'undefined') {
+        let arpIdx = 0;
+        const origamiScale = [587.33, 659.25, 880.0, 987.77, 1174.66];
+        const pluckId = window.setInterval(() => {
+          if (
+            this.muted ||
+            this.pageHidden ||
+            !this.ctx ||
+            this.ctx.state !== 'running'
+          ) {
+            return;
+          }
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const freq = origamiScale[arpIdx % origamiScale.length];
+          arpIdx += 1;
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.055, t + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+          osc.connect(g);
+          g.connect(trackGain);
+          osc.start(t);
+          osc.stop(t + 1.25);
+        }, 1900);
+        intervals.push(pluckId);
       }
     }
 

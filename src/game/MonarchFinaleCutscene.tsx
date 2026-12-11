@@ -437,21 +437,48 @@ export const MonarchFinaleCutscene: React.FC<MonarchFinaleCutsceneProps> = ({
           ctx.stroke();
         }
 
-        // Twin intersecting 4D Hyper-Rings around Dot
-        const rx = 20 + (1 - ringProgress) * 26;
-        const ry = 7 + (1 - ringProgress) * 8;
+        // Twin intersecting 4D Hyper-Rings around Dot (thicker + luminous sheen)
+        const rx = 20.5 + (1 - ringProgress) * 26;
+        const ry = 7.2 + (1 - ringProgress) * 8;
+        const rotA = prefersReducedMotion ? 0.25 : t * 1.1;
+        const rotB = prefersReducedMotion ? -0.4 : -t * 0.9;
         ctx.save();
         ctx.translate(dotX, dotY);
-        ctx.strokeStyle = 'rgba(232, 121, 249, 0.92)';
-        ctx.lineWidth = 2;
+
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.35)';
+        ctx.lineWidth = 5.4;
         ctx.beginPath();
-        ctx.ellipse(0, 0, rx, ry, prefersReducedMotion ? 0.25 : t * 1.1, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, rotA, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.96)';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, prefersReducedMotion ? -0.4 : -t * 0.9, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, ry, rotA, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, rotA, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, rotB, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+        ctx.lineWidth = 2.25;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, rotB, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, rotB, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }

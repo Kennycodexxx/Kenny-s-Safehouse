@@ -63,6 +63,7 @@ export interface ChapterReplayDraft {
 export interface ChapterReplayData extends ChapterReplayDraft {
   entryId: string;
   recordedAt: number;
+  playerName?: string;
 }
 
 export interface SampledReplayFrame {

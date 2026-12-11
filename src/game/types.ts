@@ -220,6 +220,13 @@ export interface InkStreamDef {
   color?: string;
 }
 
+export interface FoldCreaseDef {
+  id: string;
+  x1: number;
+  x2: number;
+  label?: string;
+}
+
 export interface WhiteoutChaseConfig {
   enabled: boolean;
   axis: 'x' | 'y';
@@ -361,12 +368,13 @@ export interface ChapterAbilities {
   gravityRotate?: boolean;
   echoClone?: boolean;
   inkCast?: boolean;
+  canvasFold?: boolean;
 }
 
 export interface ChapterDef {
   index: number;
-  act: 1 | 2 | 3 | 4 | 5 | 6;
-  stageKind: 'level' | 'trial' | 'domain' | 'anomaly' | 'singularity';
+  act: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  stageKind: 'level' | 'trial' | 'domain' | 'anomaly' | 'singularity' | 'fold';
   stageNumber: number;
   stageTotal: number;
   difficultyTier: string;
@@ -398,9 +406,12 @@ export interface ChapterDef {
   anomalyGravityRotation?: boolean;
   initialGravityQuad?: GravityQuad;
   inkStreams?: InkStreamDef[];
+  foldCreases?: FoldCreaseDef[];
   whiteoutChase?: WhiteoutChaseConfig;
   bossEncounter?: BossEncounterConfig;
   portalLockedBySeals?: boolean;
+  isCustom?: boolean;
+  customSourceId?: string;
 }
 
 export const SANCTUARY_STAGE_INDEX = 12;
@@ -410,7 +421,8 @@ export const ACT3_STAGE_COUNT = 20;
 export const ACT4_STAGE_COUNT = 25;
 export const ACT5_STAGE_COUNT = 12;
 export const ACT6_STAGE_COUNT = 12;
-export const MAX_STAGE_INDEX = 96;
+export const ACT7_STAGE_COUNT = 8;
+export const MAX_STAGE_INDEX = 104;
 
 export interface ActivePowerUpState {
   speedRemaining: number;
@@ -487,4 +499,7 @@ export interface JourneyProgress {
   powerUpInventory?: Partial<Record<PowerUpKind, number>>;
   equippedStartingPowerUp?: PowerUpKind | null;
   dailyQuests?: DailyQuestState;
+  bossRushBestMs?: number;
+  sanctuaryShards?: string[];
+  dailyTrialBests?: Record<string, { timeMs: number; deaths: number }>;
 }

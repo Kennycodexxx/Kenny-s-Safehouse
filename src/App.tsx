@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAmbientTrack, soundEngine } from './audio/soundEngine';
 import { AchievementBadgeIcon } from './components/AchievementBadge';
+import { BossRushModal, type BossRushSummary } from './components/BossRushModal';
 import { ChapterOverlay, type AtlasTab } from './components/ChapterOverlay';
 import { ControlsManagerModal } from './components/ControlsManagerModal';
 import { DailyQuestsModal } from './components/DailyQuestsModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { LevelEditorModal } from './components/LevelEditorModal';
+import {
+  getPhotoViewportFilterCss,
+  PhotoFilterDefs,
+} from './components/PhotoFilterDefs';
+import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopHud } from './components/TopHud';
@@ -15,9 +22,20 @@ import {
   type ControlsStoreState,
 } from './game/controlsConfig';
 import {
+  BOSS_RUSH_CHAPTER_INDICES,
+  formatSplitMs,
+  type BossRushModifier,
+} from './game/bossRush';
+import {
   Canvas2DGame,
   type PendingPowerUpTrigger,
 } from './game/Canvas2DGame';
+import { submitDailyTrialRun, submitGlobalRun } from './game/communityClient';
+import {
+  customDraftToChapterDef,
+  type CustomLevelDraft,
+} from './game/customLevels';
+import { getDailyTrialDefinition } from './game/dailyTrial';
 import { DimensionalTransition } from './game/DimensionalTransition';
 import { useTranslation } from './game/i18n';
 import { IntroCutscene } from './game/IntroCutscene';
@@ -82,6 +100,12 @@ import {
   type ChapterReplayDraft,
 } from './game/replay';
 import {
+  captureViewportPhoto,
+  DEFAULT_PHOTO_SETTINGS,
+  type CapturedPhoto,
+  type PhotoSettings,
+} from './game/photoMode';
+import {
   getShopSkinById,
   isSkinUnlockedForSale,
   pickRandomOwnedSkins,
@@ -93,6 +117,7 @@ import {
   MAX_STAGE_INDEX,
   SANCTUARY_STAGE_INDEX,
   type ActivePowerUpState,
+  type ChapterDef,
   type ChapterLeaderboardEntry,
   type ChapterLeaderboardMap,
   type CollectibleKind,
@@ -129,7 +154,47 @@ const DEFAULT_PROGRESS: JourneyProgress = {
   powerUpInventory: {},
   equippedStartingPowerUp: null,
   dailyQuests: normalizeDailyQuestState(undefined, getTodayDateKey()),
+  sanctuaryShards: [],
+  dailyTrialBests: {},
 };
+
+function mergeExpansionFields(
+  prev: JourneyProgress,
+  next: JourneyProgress,
+): JourneyProgress {
+  const shardSet = new Set([
+    ...(prev.sanctuaryShards ?? []),
+    ...(next.sanctuaryShards ?? []),
+  ]);
+  const prevBest = prev.bossRushBestMs;
+  const nextBest = next.bossRushBestMs;
+  const bossRushBestMs =
+    typeof prevBest === 'number' && typeof nextBest === 'number'
+      ? Math.min(prevBest, nextBest)
+      : (prevBest ?? nextBest);
+  const dailyTrialBests = {
+    ...(next.dailyTrialBests ?? {}),
+    ...(prev.dailyTrialBests ?? {}),
+  };
+  if (prev.dailyTrialBests && next.dailyTrialBests) {
+    for (const [dk, entry] of Object.entries(next.dailyTrialBests)) {
+      const existing = dailyTrialBests[dk];
+      if (!existing || entry.timeMs < existing.timeMs) {
+        dailyTrialBests[dk] = entry;
+      }
+    }
+  }
+  return {
+    ...next,
+    achievements: {
+      ...(prev.achievements ?? {}),
+      ...(next.achievements ?? {}),
+    },
+    ...(typeof bossRushBestMs === 'number' ? { bossRushBestMs } : {}),
+    ...(shardSet.size > 0 ? { sanctuaryShards: Array.from(shardSet) } : {}),
+    ...(Object.keys(dailyTrialBests).length > 0 ? { dailyTrialBests } : {}),
+  };
+}
 
 function applyQuestEventToProgress(
   prev: JourneyProgress,
@@ -210,6 +275,25 @@ export default function App() {
   const [screen, setScreen] = useState<GameScreen>('TITLE');
   const [chapterIndex, setChapterIndex] = useState<number>(0);
   const [paused, setPaused] = useState(false);
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoSettings, setPhotoSettings] = useState<PhotoSettings>(
+    DEFAULT_PHOTO_SETTINGS,
+  );
+  const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([]);
+  const [shutterFlash, setShutterFlash] = useState(false);
+  const [photoResetNonce, setPhotoResetNonce] = useState(0);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const capturePrepRef = useRef<(() => void) | null>(null);
+  const shutterTimerRef = useRef<number | null>(null);
+  const handleRegisterCapturePrep = useCallback((fn: (() => void) | null) => {
+    capturePrepRef.current = fn;
+  }, []);
+  const handlePhotoZoomChange = useCallback((nextZoom: number) => {
+    const clamped = Math.max(1, Math.min(2, Number(nextZoom.toFixed(2))));
+    setPhotoSettings((prev) =>
+      Math.abs(prev.zoom - clamped) < 0.005 ? prev : { ...prev, zoom: clamped },
+    );
+  }, []);
   const [showChapters, setShowChapters] = useState(false);
   const [chaptersInitialTab, setChaptersInitialTab] = useState<
     AtlasTab | undefined
@@ -279,7 +363,36 @@ export default function App() {
     | 'sovereign_crown'
     | 'unwritten_margin'
     | 'fifth_axis'
+    | 'folded_canvas'
   >('creator');
+  const [showWorkshop, setShowWorkshop] = useState(false);
+  const [showBossRush, setShowBossRush] = useState(false);
+  const [bossRushInitialTab, setBossRushInitialTab] = useState<'boss_rush' | 'daily'>('boss_rush');
+  const [lastBossRushSummary, setLastBossRushSummary] = useState<BossRushSummary | null>(null);
+  const [showGalleryModal, setShowGalleryModal] = useState(false);
+  const [playMode, setPlayMode] = useState<
+    'campaign' | 'custom_test' | 'workshop' | 'daily_trial' | 'boss_rush'
+  >('campaign');
+  const [activeCustomChapter, setActiveCustomChapter] = useState<ChapterDef | null>(null);
+  const [activeCustomMeta, setActiveCustomMeta] = useState<{
+    source: 'custom_test' | 'workshop' | 'daily_trial';
+    dateKey?: string;
+    stageKey?: string;
+    draftId?: string;
+  } | null>(null);
+  const [bossRushState, setBossRushState] = useState<{
+    stagePos: number;
+    modifier: BossRushModifier;
+    startTotalMs: number;
+    chapterStartMs: number;
+    splitsMs: number[];
+  } | null>(null);
+  const [ghostReplay, setGhostReplay] = useState<ChapterReplayData | null>(null);
+  const [showGhost, setShowGhost] = useState(true);
+  const [specialBanner, setSpecialBanner] = useState<{
+    title: string;
+    subtitle: string;
+  } | null>(null);
   const [achievementQueue, setAchievementQueue] = useState<AchievementId[]>([]);
   const [recentCompleteAchievements, setRecentCompleteAchievements] = useState<
     AchievementId[]
@@ -366,13 +479,7 @@ export default function App() {
         .then((serverProgress) => {
           if (!serverProgress) return;
           if (pendingServerOpsRef.current <= 1) {
-            setProgress((prev) => ({
-              ...serverProgress,
-              achievements: {
-                ...(prev.achievements ?? {}),
-                ...(serverProgress.achievements ?? {}),
-              },
-            }));
+            setProgress((prev) => mergeExpansionFields(prev, serverProgress));
           }
         })
         .finally(() => {
@@ -416,13 +523,7 @@ export default function App() {
           );
         }
         if (pendingServerOpsRef.current <= 1) {
-          setProgress((prev) => ({
-            ...res.progress,
-            achievements: {
-              ...(prev.achievements ?? {}),
-              ...(res.progress.achievements ?? {}),
-            },
-          }));
+          setProgress((prev) => mergeExpansionFields(prev, res.progress));
         }
       })
       .finally(() => {
@@ -451,13 +552,7 @@ export default function App() {
               setTamperAlert(true);
             }
             if (pendingServerOpsRef.current <= 1) {
-              setProgress((prev) => ({
-                ...res.progress,
-                achievements: {
-                  ...(prev.achievements ?? {}),
-                  ...(res.progress.achievements ?? {}),
-                },
-              }));
+              setProgress((prev) => mergeExpansionFields(prev, res.progress));
             }
           })
           .finally(() => {
@@ -630,8 +725,16 @@ export default function App() {
   useEffect(() => {
     if (
       screen !== 'PLAYING_3D' ||
+      paused ||
+      photoMode ||
       showChapters ||
       showLeaderboard ||
+      showShop ||
+      showQuests ||
+      showControls ||
+      showWorkshop ||
+      showBossRush ||
+      showGalleryModal ||
       showComplete ||
       chapter5RecordedRef.current
     ) {
@@ -658,8 +761,16 @@ export default function App() {
     };
   }, [
     screen,
+    paused,
+    photoMode,
     showChapters,
     showLeaderboard,
+    showShop,
+    showQuests,
+    showControls,
+    showWorkshop,
+    showBossRush,
+    showGalleryModal,
     showComplete,
     flushElapsedTime,
   ]);
@@ -668,6 +779,22 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         if (activeReplay) {
+          return;
+        }
+        if (photoMode) {
+          setPhotoMode(false);
+          return;
+        }
+        if (showGalleryModal) {
+          setShowGalleryModal(false);
+          return;
+        }
+        if (showWorkshop) {
+          setShowWorkshop(false);
+          return;
+        }
+        if (showBossRush) {
+          setShowBossRush(false);
           return;
         }
         if (showQuests) {
@@ -693,7 +820,17 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeReplay, screen, showLeaderboard, showQuests, showShop]);
+  }, [
+    activeReplay,
+    photoMode,
+    screen,
+    showBossRush,
+    showGalleryModal,
+    showLeaderboard,
+    showQuests,
+    showShop,
+    showWorkshop,
+  ]);
 
   const lumensCount = useMemo(() => {
     return countVerifiedLumens(progress.collectedIds);
@@ -775,7 +912,14 @@ export default function App() {
       serverSyncMeta({ resetJourney: true }, () => progressRef.current),
     );
     setRecentCompleteAchievements([]);
+    setPlayMode('campaign');
+    setActiveCustomChapter(null);
+    setActiveCustomMeta(null);
+    setBossRushState(null);
+    setGhostReplay(null);
+    setSpecialBanner(null);
     setChapterIndex(0);
+    setPhotoMode(false);
     setPaused(false);
     setShowComplete(false);
     setShowShop(false);
@@ -793,6 +937,10 @@ export default function App() {
     syncWithServer(() =>
       serverSyncMeta({ introSeen: true }, () => progressRef.current),
     );
+    setPlayMode('campaign');
+    setActiveCustomChapter(null);
+    setActiveCustomMeta(null);
+    setBossRushState(null);
     setChapterIndex(0);
     setPaused(false);
     setChapterResetNonce((n) => n + 1);
@@ -846,6 +994,11 @@ export default function App() {
     soundEngine.unlock();
     const target = progress.highestUnlockedChapter;
     chapter5RecordedRef.current = false;
+    setPlayMode('campaign');
+    setActiveCustomChapter(null);
+    setActiveCustomMeta(null);
+    setBossRushState(null);
+    setSpecialBanner(null);
     const shouldRandomize =
       Boolean(progressRef.current.randomizeSkinsOnStart) &&
       (progressRef.current.ownedSkins?.length ?? 0) > 0;
@@ -878,13 +1031,31 @@ export default function App() {
   }, [progress.highestUnlockedChapter, syncWithServer]);
 
   const handleSelectChapter = useCallback(
-    (idx: number) => {
+    (idx: number, opts?: { preserveGhost?: boolean }) => {
       soundEngine.unlock();
       flushElapsedTime();
       chapter5RecordedRef.current = false;
+      setPlayMode('campaign');
+      setActiveCustomChapter(null);
+      setActiveCustomMeta(null);
+      setBossRushState(null);
+      setSpecialBanner(null);
+      if (!opts?.preserveGhost) {
+        setGhostReplay(null);
+        const topEntry = leaderboard[idx]?.[0];
+        if (topEntry && availableReplayIds.has(topEntry.id)) {
+          void loadReplay(topEntry.id).then((rep) => {
+            if (rep) {
+              setGhostReplay(rep);
+              setShowGhost(true);
+            }
+          });
+        }
+      }
       setShowChapters(false);
       setShowLeaderboard(false);
       setShowComplete(false);
+      setPhotoMode(false);
       setPaused(false);
       setRecordBanner(null);
       const shouldRandomize =
@@ -920,11 +1091,12 @@ export default function App() {
         setScreen('PLAYING_2D');
       }
     },
-    [flushElapsedTime, syncWithServer],
+    [availableReplayIds, flushElapsedTime, leaderboard, syncWithServer],
   );
 
   const handleCollectItem = useCallback(
     (id: string, _kind: CollectibleKind, _points: number) => {
+      if (playMode !== 'campaign') return;
       const canonical = lookupCanonicalCollectible(chapterIndex, id);
       if (!canonical) return;
       const questEvent: DailyQuestEvent =
@@ -951,7 +1123,7 @@ export default function App() {
         serverCollectItem(chapterIndex, canonical.id, () => progressRef.current),
       );
     },
-    [chapterIndex, syncWithServer],
+    [chapterIndex, playMode, syncWithServer],
   );
 
   const handleDoubleJump = useCallback(() => {
@@ -1342,10 +1514,302 @@ export default function App() {
     setPaused(false);
   }, [chapterIndex, syncWithServer]);
 
+  const handlePlayCustomDraft = useCallback(
+    (draft: CustomLevelDraft, source: 'custom_test' | 'workshop') => {
+      soundEngine.unlock();
+      const chapterDef = customDraftToChapterDef(draft, 9001);
+      setPlayMode(source);
+      setActiveCustomChapter(chapterDef);
+      setActiveCustomMeta({
+        source,
+        stageKey: `workshop:${draft.id}`,
+        draftId: draft.id,
+      });
+      setBossRushState(null);
+      setGhostReplay(null);
+      setShowGhost(false);
+      setSpecialBanner(null);
+      setShowWorkshop(false);
+      setShowBossRush(false);
+      setPaused(false);
+      setProgress((prev) => ({
+        ...prev,
+        chapterElapsedSeconds: 0,
+        chapterDeaths: 0,
+        chapterScore: 0,
+      }));
+      setChapterResetNonce((n) => n + 1);
+      setScreen('PLAYING_2D');
+    },
+    [],
+  );
+
+  const handleStartBossRush = useCallback((modifier: BossRushModifier) => {
+    soundEngine.unlock();
+    const now = Date.now();
+    setPlayMode('boss_rush');
+    setActiveCustomChapter(null);
+    setActiveCustomMeta(null);
+    setBossRushState({
+      stagePos: 0,
+      modifier,
+      startTotalMs: now,
+      chapterStartMs: now,
+      splitsMs: [],
+    });
+    setGhostReplay(null);
+    setShowGhost(false);
+    setSpecialBanner(null);
+    setShowBossRush(false);
+    setShowWorkshop(false);
+    setPaused(false);
+    setChapterIndex(BOSS_RUSH_CHAPTER_INDICES[0]);
+    setProgress((prev) => ({
+      ...prev,
+      chapterElapsedSeconds: 0,
+      chapterDeaths: 0,
+      chapterScore: 0,
+    }));
+    setChapterResetNonce((n) => n + 1);
+    setScreen('PLAYING_2D');
+  }, []);
+
+  const handleStartDailyTrial = useCallback(
+    (explicitGhost: ChapterReplayData | null) => {
+      soundEngine.unlock();
+      const daily = getDailyTrialDefinition();
+      setPlayMode('daily_trial');
+      setActiveCustomChapter(daily.chapter);
+      setActiveCustomMeta({
+        source: 'daily_trial',
+        dateKey: daily.dateKey,
+        stageKey: daily.stageKey,
+      });
+      setBossRushState(null);
+      setGhostReplay(explicitGhost);
+      setShowGhost(Boolean(explicitGhost));
+      setSpecialBanner(null);
+      setShowBossRush(false);
+      setShowWorkshop(false);
+      setPaused(false);
+      setProgress((prev) => ({
+        ...prev,
+        chapterElapsedSeconds: 0,
+        chapterDeaths: 0,
+        chapterScore: 0,
+      }));
+      setChapterResetNonce((n) => n + 1);
+      setScreen('PLAYING_2D');
+    },
+    [],
+  );
+
+  const handleRaceGhost = useCallback(
+    (targetIdx: number, replay: ChapterReplayData) => {
+      setGhostReplay(replay);
+      setShowGhost(true);
+      handleSelectChapter(targetIdx, { preserveGhost: true });
+    },
+    [handleSelectChapter],
+  );
+
+  const handleRaceLocalEntry = useCallback(
+    async (targetIdx: number, entry: ChapterLeaderboardEntry) => {
+      const rep = await loadReplay(entry.id);
+      if (!rep) return;
+      setGhostReplay(rep);
+      setShowGhost(true);
+      handleSelectChapter(targetIdx, { preserveGhost: true });
+    },
+    [handleSelectChapter],
+  );
+
+  const handleCollectSanctuaryShard = useCallback(
+    (shardId: string) => {
+      soundEngine.unlock();
+      soundEngine.playAchievementUnlock();
+      setProgress((prev) => {
+        const existing = prev.sanctuaryShards ?? [];
+        if (existing.includes(shardId)) return prev;
+        const nextShards = [...existing, shardId];
+        const updated: JourneyProgress = {
+          ...prev,
+          sanctuaryShards: nextShards,
+        };
+        const { updated: withAch, unlocked } = commitEvaluatedAchievements(updated);
+        if (unlocked.length > 0) {
+          enqueueAchievements(unlocked);
+        }
+        return withAch;
+      });
+    },
+    [commitEvaluatedAchievements, enqueueAchievements],
+  );
+
   const handleComplete2DChapter = useCallback(
     (replayDraft?: ChapterReplayDraft) => {
       flushElapsedTime();
       const snap = progressRef.current;
+
+      // Custom Workshop / Editor Test Play
+      if (playMode === 'custom_test' || playMode === 'workshop') {
+        const durationMs = Math.max(
+          100,
+          Math.round(snap.chapterElapsedSeconds * 1000),
+        );
+        const title = activeCustomChapter?.title ?? 'Custom Blueprint';
+        setSpecialBanner({
+          title:
+            playMode === 'workshop'
+              ? `Workshop Clear · ${title}`
+              : `Test Clear · ${title}`,
+          subtitle: `${formatSplitMs(durationMs)} · ${snap.chapterDeaths} falls`,
+        });
+        if (playMode === 'workshop' && activeCustomMeta?.stageKey) {
+          const uploadReplay: ChapterReplayData | null =
+            replayDraft && replayDraft.frames.length > 0
+              ? {
+                  ...replayDraft,
+                  entryId: `ws_${Date.now().toString(36)}`,
+                  recordedAt: Date.now(),
+                }
+              : null;
+          void submitGlobalRun({
+            stageKey: activeCustomMeta.stageKey,
+            playerName: 'Traveler',
+            durationMs,
+            deaths: snap.chapterDeaths,
+            score: snap.chapterScore,
+            replay: uploadReplay,
+          });
+        }
+        setPlayMode('campaign');
+        setActiveCustomChapter(null);
+        setActiveCustomMeta(null);
+        setPaused(false);
+        setShowWorkshop(true);
+        setScreen('TITLE');
+        return;
+      }
+
+      // Daily Seeded Remix
+      if (playMode === 'daily_trial' && activeCustomMeta?.dateKey) {
+        const dateKey = activeCustomMeta.dateKey;
+        const durationMs = Math.max(
+          100,
+          Math.round(snap.chapterElapsedSeconds * 1000),
+        );
+        const existingBest = snap.dailyTrialBests?.[dateKey];
+        const isNewDailyBest = !existingBest || durationMs < existingBest.timeMs;
+        if (isNewDailyBest) {
+          setProgress((prev) => ({
+            ...prev,
+            dailyTrialBests: {
+              ...(prev.dailyTrialBests ?? {}),
+              [dateKey]: { timeMs: durationMs, deaths: snap.chapterDeaths },
+            },
+          }));
+        }
+        const uploadReplay: ChapterReplayData | null =
+          replayDraft && replayDraft.frames.length > 0
+            ? {
+                ...replayDraft,
+                entryId: `dt_${Date.now().toString(36)}`,
+                recordedAt: Date.now(),
+              }
+            : null;
+        void submitDailyTrialRun({
+          dateKey,
+          playerName: 'Traveler',
+          durationMs,
+          deaths: snap.chapterDeaths,
+          score: snap.chapterScore,
+          replay: uploadReplay,
+        });
+        setSpecialBanner({
+          title: isNewDailyBest
+            ? `Daily Remix New Best · ${dateKey}`
+            : `Daily Remix Clear · ${dateKey}`,
+          subtitle: `${formatSplitMs(durationMs)} · ${snap.chapterDeaths} falls`,
+        });
+        setPlayMode('campaign');
+        setActiveCustomChapter(null);
+        setActiveCustomMeta(null);
+        setBossRushInitialTab('daily');
+        setShowBossRush(true);
+        setPaused(false);
+        setScreen('TITLE');
+        return;
+      }
+
+      // Omega Boss Rush Gauntlet
+      if (playMode === 'boss_rush' && bossRushState) {
+        const now = Date.now();
+        const splitMs = Math.max(100, now - bossRushState.chapterStartMs);
+        const nextSplits = [...bossRushState.splitsMs, splitMs];
+        if (bossRushState.stagePos < BOSS_RUSH_CHAPTER_INDICES.length - 1) {
+          const nextPos = bossRushState.stagePos + 1;
+          setBossRushState({
+            ...bossRushState,
+            stagePos: nextPos,
+            chapterStartMs: now,
+            splitsMs: nextSplits,
+          });
+          setChapterIndex(BOSS_RUSH_CHAPTER_INDICES[nextPos]);
+          setProgress((prev) => ({
+            ...prev,
+            chapterElapsedSeconds: 0,
+            chapterDeaths: 0,
+            chapterScore: 0,
+          }));
+          setChapterResetNonce((n) => n + 1);
+          return;
+        }
+        const totalMs = Math.max(400, now - bossRushState.startTotalMs);
+        const prevBest = snap.bossRushBestMs;
+        const isNewBest = typeof prevBest !== 'number' || totalMs < prevBest;
+        setProgress((prev) => {
+          const updated: JourneyProgress = {
+            ...prev,
+            bossRushBestMs:
+              typeof prev.bossRushBestMs === 'number'
+                ? Math.min(prev.bossRushBestMs, totalMs)
+                : totalMs,
+            chapterElapsedSeconds: 0,
+            chapterDeaths: 0,
+            chapterScore: 0,
+          };
+          const { updated: withAch, unlocked } = commitEvaluatedAchievements(
+            updated,
+            { completedBossRush: true },
+          );
+          if (unlocked.length > 0) {
+            enqueueAchievements(unlocked);
+          }
+          return withAch;
+        });
+        void submitGlobalRun({
+          stageKey: `boss_rush:${bossRushState.modifier}`,
+          playerName: 'Traveler',
+          durationMs: totalMs,
+          deaths: snap.chapterDeaths,
+          score: snap.chapterScore,
+        });
+        setLastBossRushSummary({
+          totalMs,
+          splitsMs: nextSplits,
+          modifier: bossRushState.modifier,
+          isNewBest,
+        });
+        setPlayMode('campaign');
+        setBossRushState(null);
+        setBossRushInitialTab('boss_rush');
+        setShowBossRush(true);
+        setPaused(false);
+        setScreen('TITLE');
+        return;
+      }
+
       const completedIdx = chapterIndex;
       const completedDef =
         CHAPTERS.find((c) => c.index === completedIdx) || CHAPTERS[0];
@@ -1379,13 +1843,17 @@ export default function App() {
         });
       }
 
-      if (replayDraft && result.rank !== null && replayDraft.frames.length > 0) {
-        const fullReplay: ChapterReplayData = {
+      let fullReplayForUpload: ChapterReplayData | null = null;
+      if (replayDraft && replayDraft.frames.length > 0) {
+        fullReplayForUpload = {
           ...replayDraft,
           entryId: result.entry.id,
           recordedAt: result.entry.recordedAt,
         };
-        void saveReplay(fullReplay).then((saved) => {
+      }
+
+      if (fullReplayForUpload && result.rank !== null) {
+        void saveReplay(fullReplayForUpload).then((saved) => {
           if (saved) {
             setAvailableReplayIds((prev) => {
               const next = new Set(prev);
@@ -1395,6 +1863,16 @@ export default function App() {
           }
         });
       }
+
+      // Non-blocking Global Leaderboard upload
+      void submitGlobalRun({
+        stageKey: `stage_${completedIdx}`,
+        playerName: 'Traveler',
+        durationMs: Math.max(100, Math.round(result.entry.timeSeconds * 1000)),
+        deaths: snap.chapterDeaths,
+        score: snap.chapterScore,
+        replay: fullReplayForUpload,
+      });
 
     const appendUnique = (arr: number[] | undefined, val: number) =>
       arr && arr.includes(val) ? arr : [...(arr ?? []), val];
@@ -1581,8 +2059,48 @@ export default function App() {
       return;
     }
 
+    if (completedIdx === 96) {
+      // Completed Act VI Singularity 12 (The Omega Polytope) -> unlock Act VII Fold 1 (index 97)
+      setProgress((prev) => {
+        const nextCheckpoints = { ...prev.chapterCheckpoints };
+        delete nextCheckpoints[completedIdx];
+        const nextState: JourneyProgress = {
+          ...prev,
+          chapterCheckpoints: nextCheckpoints,
+          highestUnlockedChapter: Math.max(prev.highestUnlockedChapter, 97),
+          completedChapterIds: appendUnique(
+            prev.completedChapterIds,
+            completedIdx,
+          ),
+          perfectChapterIds: isPerfect
+            ? appendUnique(prev.perfectChapterIds, completedIdx)
+            : prev.perfectChapterIds ?? [],
+          chapterElapsedSeconds: 0,
+          chapterDeaths: 0,
+          chapterScore: 0,
+        };
+        const withAch = commitEvaluatedAchievements(nextState, {
+          clearedHardChapter: isHard,
+        }).updated;
+        return applyQuestEventToProgress(withAch, clearQuestEvent);
+      });
+      syncWithServer(() =>
+        serverCompleteStage(
+          completedIdx,
+          snap.chapterDeaths,
+          snap.chapterElapsedSeconds,
+          () => progressRef.current,
+        ),
+      );
+      setRecentCompleteAchievements(completionUnlocked);
+      setCompleteVariant('fifth_axis');
+      setPaused(false);
+      setShowComplete(true);
+      return;
+    }
+
     if (completedIdx === MAX_STAGE_INDEX) {
-      // Completed Act VI Singularity 12 (The Omega Polytope) -> Fifth-Axis Apotheosis
+      // Completed Act VII Fold 8 -> Grand Apotheosis Across The Folded Canvas
       setProgress((prev) => {
         const nextCheckpoints = { ...prev.chapterCheckpoints };
         delete nextCheckpoints[completedIdx];
@@ -1615,7 +2133,7 @@ export default function App() {
         ),
       );
       setRecentCompleteAchievements(completionUnlocked);
-      setCompleteVariant('fifth_axis');
+      setCompleteVariant('folded_canvas');
       setPaused(false);
       setShowComplete(true);
       return;
@@ -1653,6 +2171,17 @@ export default function App() {
         () => progressRef.current,
       ),
     );
+    // Load Ghost PB replay for the next campaign stage automatically if available
+    setGhostReplay(null);
+    const nextTop = leaderboard[nextIdx]?.[0];
+    if (nextTop && availableReplayIds.has(nextTop.id)) {
+      void loadReplay(nextTop.id).then((rep) => {
+        if (rep) {
+          setGhostReplay(rep);
+          setShowGhost(true);
+        }
+      });
+    }
     setChapterIndex(nextIdx);
     if (nextIdx === SANCTUARY_STAGE_INDEX) {
       chapter5RecordedRef.current = false;
@@ -1661,8 +2190,13 @@ export default function App() {
       setScreen('PLAYING_2D');
     }
   }, [
+    activeCustomChapter,
+    activeCustomMeta,
+    availableReplayIds,
+    bossRushState,
     chapterIndex,
     leaderboard,
+    playMode,
     commitEvaluatedAchievements,
     enqueueAchievements,
     flushElapsedTime,
@@ -1806,11 +2340,37 @@ export default function App() {
   }, [syncWithServer]);
 
   const activeChapter =
-    CHAPTERS.find((c) => c.index === chapterIndex) || CHAPTERS[0];
+    (playMode === 'custom_test' ||
+      playMode === 'workshop' ||
+      playMode === 'daily_trial') &&
+    activeCustomChapter
+      ? activeCustomChapter
+      : CHAPTERS.find((c) => c.index === chapterIndex) || CHAPTERS[0];
   const chapterLabel =
     screen === 'PLAYING_3D' || screen === 'TRANSITION_3D'
       ? '3D Sanctuary of the Creator'
-      : `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`;
+      : playMode === 'boss_rush' && bossRushState
+        ? `Boss Rush ${bossRushState.stagePos + 1}/4 · ${activeChapter.title}`
+        : playMode !== 'campaign' && activeCustomChapter
+          ? `${activeCustomChapter.roman} · ${activeCustomChapter.title}`
+          : `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`;
+
+  const speedrunBestMs = useMemo(() => {
+    if (playMode === 'campaign') {
+      const top = leaderboard[chapterIndex]?.[0];
+      return top ? Math.round(top.timeSeconds * 1000) : null;
+    }
+    if (playMode === 'daily_trial' && activeCustomMeta?.dateKey) {
+      return progress.dailyTrialBests?.[activeCustomMeta.dateKey]?.timeMs ?? null;
+    }
+    return null;
+  }, [
+    activeCustomMeta?.dateKey,
+    chapterIndex,
+    leaderboard,
+    playMode,
+    progress.dailyTrialBests,
+  ]);
 
   const highestDef = CHAPTERS.find(
     (c) => c.index === progress.highestUnlockedChapter,
@@ -1901,16 +2461,22 @@ export default function App() {
         showLeaderboard ||
         showShop ||
         showQuests ||
+        showWorkshop ||
+        showBossRush ||
+        showGalleryModal ||
         showComplete);
     soundEngine.setAmbientDucked(shouldDuck);
   }, [
     activeReplay,
     paused,
+    showBossRush,
     showChapters,
-    showLeaderboard,
-    showShop,
-    showQuests,
     showComplete,
+    showGalleryModal,
+    showLeaderboard,
+    showQuests,
+    showShop,
+    showWorkshop,
   ]);
 
   const isLightHud =
@@ -1964,6 +2530,17 @@ export default function App() {
           }}
           onOpenLeaderboard={() => handleOpenLeaderboard(0)}
           onOpenControls={() => setShowControls(true)}
+          onOpenWorkshop={() => {
+            soundEngine.unlock();
+            setSpecialBanner(null);
+            setShowWorkshop(true);
+          }}
+          onOpenBossRush={() => {
+            soundEngine.unlock();
+            setSpecialBanner(null);
+            setBossRushInitialTab('boss_rush');
+            setShowBossRush(true);
+          }}
         />
       )}
 
@@ -1974,6 +2551,7 @@ export default function App() {
       )}
 
       {!activeReplay &&
+        !photoMode &&
         screen !== 'TITLE' &&
         screen !== 'INTRO' &&
         screen !== 'OUTRO_4D' && (
@@ -1996,6 +2574,7 @@ export default function App() {
       )}
 
       {!activeReplay &&
+        !photoMode &&
         recordBanner &&
         screen !== 'TITLE' &&
         screen !== 'INTRO' &&
@@ -2045,7 +2624,7 @@ export default function App() {
         </div>
       )}
 
-      {achievementQueue.length > 0 &&
+      {!photoMode && achievementQueue.length > 0 &&
         (() => {
           const activeBadge = getAchievementById(achievementQueue[0]);
           if (!activeBadge) return null;
@@ -2089,7 +2668,7 @@ export default function App() {
           );
         })()}
 
-      {questToastQueue.length > 0 &&
+      {!photoMode && questToastQueue.length > 0 &&
         (() => {
           const completedQuest = questToastQueue[0];
           const topOffsetClass =
@@ -2129,7 +2708,7 @@ export default function App() {
           );
         })()}
 
-      {streakToast && (
+      {!photoMode && streakToast && (
         <div
           role="status"
           aria-live="polite"
@@ -2187,44 +2766,120 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'PLAYING_2D' && (
-        <Canvas2DGame
-          chapter={activeChapter}
-          paused={
-            Boolean(activeReplay) ||
-            paused ||
-            showChapters ||
-            showLeaderboard ||
-            showShop ||
-            showQuests ||
-            showControls ||
-            showComplete
-          }
-          difficulty={progress.difficulty ?? 'normal'}
-          collectedIds={progress.collectedIds}
-          totalLumensCount={lumensCount}
-          equippedDotSkin={activeDotSkin}
-          equippedBgSkin={activeBgSkin}
-          savedCheckpoint={currentSave}
-          resetNonce={chapterResetNonce}
-          hintAvailable={hintAvailable}
-          hintActive={hintActive}
-          powerUpInventory={progress.powerUpInventory}
-          pendingPowerUpTrigger={pendingPowerUpTrigger}
-          controlProfile={activeControlProfile}
-          onActivateInventoryPowerUp={handleActivateInventoryPowerUp}
-          onToggleHint={handleToggleHint}
-          onCollectItem={handleCollectItem}
-          onActivateCheckpoint={handleActivateCheckpoint}
-          onPowerUpChange={setPowerUps}
-          onProgressChange={setLevelProgress}
-          onDoubleJump={handleDoubleJump}
-          onPowerUpCollect={handlePowerUpCollect}
-          onEnemyDefeated={handleEnemyDefeated}
-          onDeath={handleDeath}
-          onCompleteChapter={handleComplete2DChapter}
-          onElapsedTick={handleElapsedTick}
-        />
+      {photoMode && (
+        <PhotoFilterDefs intensity={photoSettings.intensity} />
+      )}
+
+      {(screen === 'PLAYING_2D' || screen === 'PLAYING_3D') && (
+        <div
+          ref={viewportRef}
+          className="fixed inset-0 bg-[#080C15] overflow-hidden"
+          style={{
+            filter: photoMode
+              ? getPhotoViewportFilterCss(
+                  photoSettings.filter,
+                  photoSettings.intensity,
+                )
+              : undefined,
+            transform:
+              photoMode &&
+              screen === 'PLAYING_2D' &&
+              photoSettings.zoom > 1.001
+                ? `scale(${photoSettings.zoom})`
+                : undefined,
+            transformOrigin: 'center center',
+          }}
+        >
+          {screen === 'PLAYING_2D' && (
+            <Canvas2DGame
+              chapter={activeChapter}
+              paused={
+                Boolean(activeReplay) ||
+                paused ||
+                photoMode ||
+                showChapters ||
+                showLeaderboard ||
+                showShop ||
+                showQuests ||
+                showControls ||
+                showWorkshop ||
+                showBossRush ||
+                showComplete
+              }
+              photoMode={photoMode}
+              onRegisterCapturePrep={handleRegisterCapturePrep}
+              difficulty={progress.difficulty ?? 'normal'}
+              collectedIds={playMode === 'campaign' ? progress.collectedIds : {}}
+              totalLumensCount={lumensCount}
+              equippedDotSkin={activeDotSkin}
+              equippedBgSkin={activeBgSkin}
+              savedCheckpoint={playMode === 'campaign' ? currentSave : undefined}
+              resetNonce={chapterResetNonce}
+              hintAvailable={hintAvailable}
+              hintActive={hintActive}
+              powerUpInventory={progress.powerUpInventory}
+              pendingPowerUpTrigger={pendingPowerUpTrigger}
+              controlProfile={activeControlProfile}
+              ghostReplay={ghostReplay}
+              showGhost={showGhost}
+              bossRushModifier={bossRushState?.modifier ?? 'none'}
+              speedrunBestMs={speedrunBestMs}
+              onActivateInventoryPowerUp={handleActivateInventoryPowerUp}
+              onToggleHint={handleToggleHint}
+              onCollectItem={handleCollectItem}
+              onActivateCheckpoint={handleActivateCheckpoint}
+              onPowerUpChange={setPowerUps}
+              onProgressChange={setLevelProgress}
+              onDoubleJump={handleDoubleJump}
+              onPowerUpCollect={handlePowerUpCollect}
+              onEnemyDefeated={handleEnemyDefeated}
+              onDeath={handleDeath}
+              onCompleteChapter={handleComplete2DChapter}
+              onElapsedTick={handleElapsedTick}
+            />
+          )}
+
+          {screen === 'PLAYING_3D' && (
+            <Sanctuary3D
+              lumensCount={lumensCount}
+              deaths={progress.deaths}
+              elapsedSeconds={progress.elapsedSeconds}
+              muted={muted}
+              paused={
+                paused ||
+                showChapters ||
+                showLeaderboard ||
+                showShop ||
+                showQuests ||
+                showControls ||
+                showWorkshop ||
+                showBossRush ||
+                showGalleryModal ||
+                showComplete
+              }
+              photoMode={photoMode}
+              photoZoom={photoSettings.zoom}
+              photoResetNonce={photoResetNonce}
+              equippedDotSkin={activeDotSkin}
+              equippedBgSkin={activeBgSkin}
+              controlProfile={activeControlProfile}
+              capturedPhotos={capturedPhotos}
+              collectedShards={progress.sanctuaryShards ?? []}
+              onCollectShard={handleCollectSanctuaryShard}
+              onOpenPhotoGallery={() => setShowGalleryModal(true)}
+              onToggleMute={handleToggleMute}
+              onOpenChapters={() => {
+                setChaptersInitialTab(undefined);
+                setShowChapters(true);
+              }}
+              onOpenControls={() => setShowControls(true)}
+              onJourneyComplete={handleComplete3DChapter}
+              onProgressChange={setLevelProgress}
+              onRegisterCapturePrep={handleRegisterCapturePrep}
+              onPhotoZoomChange={handlePhotoZoomChange}
+            />
+          )}
+        </div>
       )}
 
       {screen === 'TRANSITION_3D' && (
@@ -2236,27 +2891,59 @@ export default function App() {
         />
       )}
 
-      {screen === 'PLAYING_3D' && (
-        <Sanctuary3D
-          lumensCount={lumensCount}
-          deaths={progress.deaths}
-          elapsedSeconds={progress.elapsedSeconds}
-          muted={muted}
-          equippedDotSkin={activeDotSkin}
-          equippedBgSkin={activeBgSkin}
-          controlProfile={activeControlProfile}
-          onToggleMute={handleToggleMute}
-          onOpenChapters={() => {
-            setChaptersInitialTab(undefined);
-            setShowChapters(true);
-          }}
-          onOpenControls={() => setShowControls(true)}
-          onJourneyComplete={handleComplete3DChapter}
-          onProgressChange={setLevelProgress}
-        />
-      )}
+      {photoMode &&
+        (screen === 'PLAYING_2D' || screen === 'PLAYING_3D') && (
+          <PhotoModeOverlay
+            stageLabel={
+              screen === 'PLAYING_3D'
+                ? t.chaptersOverlay.sanctuaryTitle
+                : `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`
+            }
+            is3D={screen === 'PLAYING_3D'}
+            settings={photoSettings}
+            capturedPhotos={capturedPhotos}
+            shutterFlashActive={shutterFlash}
+            onChangeSettings={setPhotoSettings}
+            onResetCamera={() => {
+              setPhotoResetNonce((n) => n + 1);
+              setPhotoSettings((prev) => ({ ...prev, zoom: 1 }));
+            }}
+            onCapture={() => {
+              if (!viewportRef.current) return;
+              const stageTitle =
+                screen === 'PLAYING_3D'
+                  ? t.chaptersOverlay.sanctuaryTitle
+                  : `${formatStageShortLabel(activeChapter)} · ${activeChapter.title}`;
+              const shot = captureViewportPhoto({
+                viewportEl: viewportRef.current,
+                stageLabel: stageTitle,
+                settings:
+                  screen === 'PLAYING_3D'
+                    ? { ...photoSettings, zoom: 1 }
+                    : photoSettings,
+                prepareRender: capturePrepRef.current,
+              });
+              if (!shot) return;
+              soundEngine.unlock();
+              soundEngine.playPhotoShutter();
+              setShutterFlash(true);
+              if (shutterTimerRef.current !== null) {
+                window.clearTimeout(shutterTimerRef.current);
+              }
+              shutterTimerRef.current = window.setTimeout(() => {
+                setShutterFlash(false);
+              }, 180);
+              setCapturedPhotos((prev) => [shot, ...prev].slice(0, 6));
+            }}
+            onDeletePhoto={(id) =>
+              setCapturedPhotos((prev) => prev.filter((p) => p.id !== id))
+            }
+            onExit={() => setPhotoMode(false)}
+          />
+        )}
 
       {paused &&
+        !photoMode &&
         !showChapters &&
         !showLeaderboard &&
         !showShop &&
@@ -2278,7 +2965,19 @@ export default function App() {
             progress={progress}
             onSelectChapter={handleSelectChapter}
             onUnlockAll={handleUnlockAll}
-            onResume={() => setPaused(false)}
+            onResume={() => {
+              setPhotoMode(false);
+              setPaused(false);
+            }}
+            onOpenPhotoMode={() => {
+              soundEngine.unlock();
+              setPhotoSettings((prev) => ({
+                ...prev,
+                zoom: 1,
+                hideUi: false,
+              }));
+              setPhotoMode(true);
+            }}
             onRestartChapter={
               screen === 'PLAYING_2D' ? handleRestartCurrentChapter : undefined
             }
@@ -2291,11 +2990,15 @@ export default function App() {
             onOpenControls={() => setShowControls(true)}
             onOpenLeaderboard={() => handleOpenLeaderboard()}
             onReturnTitle={() => {
+              setPhotoMode(false);
               setPaused(false);
               setScreen('TITLE');
             }}
             onRestartJourney={handleStartNew}
-            onClose={() => setPaused(false)}
+            onClose={() => {
+              setPhotoMode(false);
+              setPaused(false);
+            }}
           />
         )}
 
@@ -2352,17 +3055,19 @@ export default function App() {
           onResume={() => setShowComplete(false)}
           onOpenLeaderboard={() =>
             handleOpenLeaderboard(
-              completeVariant === 'fifth_axis'
+              completeVariant === 'folded_canvas'
                 ? MAX_STAGE_INDEX
-                : completeVariant === 'unwritten_margin'
-                  ? 84
-                  : completeVariant === 'sovereign_crown'
-                    ? 72
-                    : completeVariant === 'ascension'
-                      ? 47
-                      : completeVariant === 'monarch'
-                        ? 27
-                        : SANCTUARY_STAGE_INDEX,
+                : completeVariant === 'fifth_axis'
+                  ? 96
+                  : completeVariant === 'unwritten_margin'
+                    ? 84
+                    : completeVariant === 'sovereign_crown'
+                      ? 72
+                      : completeVariant === 'ascension'
+                        ? 47
+                        : completeVariant === 'monarch'
+                          ? 27
+                          : SANCTUARY_STAGE_INDEX,
             )
           }
           onReturnTitle={() => {
@@ -2385,7 +3090,9 @@ export default function App() {
           highlightEntryId={lastRecordedEntryId}
           availableReplayIds={availableReplayIds}
           onWatchReplay={handleWatchReplay}
-          onSelectChapter={handleSelectChapter}
+          onRaceGhost={handleRaceGhost}
+          onRaceLocalEntry={handleRaceLocalEntry}
+          onSelectChapter={(idx) => handleSelectChapter(idx)}
           onClearChapter={handleClearChapterLeaderboard}
           onClose={() => {
             setShowLeaderboard(false);
@@ -2468,6 +3175,99 @@ export default function App() {
             if (screen === 'PLAYING_2D') setPaused(false);
           }}
         />
+      )}
+
+      {showWorkshop && (
+        <LevelEditorModal
+          onPlayDraft={handlePlayCustomDraft}
+          onClose={() => setShowWorkshop(false)}
+        />
+      )}
+
+      {showBossRush && (
+        <BossRushModal
+          bestBossRushMs={progress.bossRushBestMs}
+          dailyTrialBests={progress.dailyTrialBests}
+          initialTab={bossRushInitialTab}
+          lastRushSummary={lastBossRushSummary}
+          onStartBossRush={handleStartBossRush}
+          onStartDailyTrial={handleStartDailyTrial}
+          onClose={() => setShowBossRush(false)}
+        />
+      )}
+
+      {specialBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-fit max-w-[calc(100vw-1.5rem)] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#0D1321]/95 border border-sky-400/50 text-xs text-slate-100 shadow-2xl"
+        >
+          <div>
+            <div className="font-semibold text-sky-300">{specialBanner.title}</div>
+            <div className="text-[11px] font-mono tabular-nums text-slate-300">
+              {specialBanner.subtitle}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSpecialBanner(null)}
+            className="text-slate-400 hover:text-white underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {showGalleryModal && (
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-3xl rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 shadow-2xl my-auto">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
+                  3D Sanctuary West Pavilion
+                </p>
+                <h2 className="font-display text-2xl font-semibold text-white mt-0.5">
+                  Photo Mode Gallery
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGalleryModal(false)}
+                className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            {capturedPhotos.length === 0 ? (
+              <div className="mt-4 py-12 text-center border border-dashed border-white/15 rounded-xl text-xs text-slate-400">
+                No Photo Mode captures yet. Open Pause → Photo Mode and snap scenic shots to hang them on the Sanctuary easels!
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto pr-1">
+                {capturedPhotos.map((shot) => (
+                  <div
+                    key={shot.id}
+                    className="rounded-xl bg-white/[0.04] border border-white/15 overflow-hidden"
+                  >
+                    <img
+                      src={shot.dataUrl}
+                      alt={shot.stageLabel}
+                      className="w-full h-40 object-cover"
+                    />
+                    <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-white font-medium truncate">
+                        {shot.stageLabel}
+                      </span>
+                      <span className="text-slate-400 text-[11px] shrink-0">
+                        {shot.filter}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </main>
   );

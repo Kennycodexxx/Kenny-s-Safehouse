@@ -60,6 +60,7 @@ import {
   isDarkCoreSovereignSkin,
   resolveThemeWithSkins,
 } from './skins';
+import { renderSovereignRings2D } from './sovereignRings';
 import {
   getDifficultyConfig,
   getGravityBasis,
@@ -67,6 +68,7 @@ import {
   type ChapterCheckpointSave,
   type ChapterDef,
   type CollectibleKind,
+  type FoldCreaseDef,
   type GameDifficulty,
   type GravityQuad,
   type LevelObjectiveMarker,
@@ -75,6 +77,12 @@ import {
   type PlatformDef,
   type PowerUpKind,
 } from './types';
+
+export type BossRushModifier =
+  | 'none'
+  | 'glass_ink'
+  | 'hyper_pace'
+  | 'folded_arena';
 
 export interface PendingPowerUpTrigger {
   kind: PowerUpKind;
@@ -99,7 +107,13 @@ interface Canvas2DGameProps {
   controlProfile?: ControlProfile;
   replayData?: ChapterReplayData | null;
   replayRank?: number | null;
+  ghostReplay?: ChapterReplayData | null;
+  showGhost?: boolean;
+  bossRushModifier?: BossRushModifier;
+  speedrunBestMs?: number | null;
   embedded?: boolean;
+  photoMode?: boolean;
+  onRegisterCapturePrep?: (fn: (() => void) | null) => void;
   onCloseReplay?: () => void;
   onActivateInventoryPowerUp?: (kind: PowerUpKind) => void;
   onToggleHint?: () => void;
@@ -458,7 +472,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   controlProfile,
   replayData = null,
   replayRank = null,
+  ghostReplay = null,
+  showGhost = true,
+  bossRushModifier = 'none',
+  speedrunBestMs = null,
   embedded = false,
+  photoMode = false,
+  onRegisterCapturePrep,
   onCloseReplay,
   onActivateInventoryPowerUp,
   onToggleHint,
@@ -482,6 +502,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   const activeLoreRef = useRef<string | null>(null);
   activeLoreRef.current = activeLore;
   const [phasePlaneB, setPhasePlaneB] = useState(false);
+  const [canvasFoldedHud, setCanvasFoldedHud] = useState(false);
+  const [ghostPaceHud, setGhostPaceHud] = useState<{
+    elapsedMs: number;
+    deltaMs: number | null;
+    bestMs: number | null;
+    ghostLabel: string | null;
+  } | null>(null);
   const [gravityQuadHud, setGravityQuadHud] = useState<GravityQuad>(
     chapter.initialGravityQuad ?? 0,
   );
@@ -497,6 +524,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   const isReplayMode = Boolean(replayData);
   const replayDataRef = useRef<ChapterReplayData | null>(replayData ?? null);
   replayDataRef.current = replayData ?? null;
+  const ghostReplayRef = useRef<ChapterReplayData | null>(ghostReplay ?? null);
+  ghostReplayRef.current = ghostReplay ?? null;
+  const showGhostRef = useRef<boolean>(showGhost);
+  showGhostRef.current = showGhost;
+  const bossRushModifierRef = useRef<BossRushModifier>(bossRushModifier);
+  bossRushModifierRef.current = bossRushModifier;
+  const speedrunBestMsRef = useRef<number | null>(speedrunBestMs ?? null);
+  speedrunBestMsRef.current = speedrunBestMs ?? null;
 
   const [replayPlaying, setReplayPlaying] = useState(true);
   const [replaySpeed, setReplaySpeed] = useState<ReplayPlaybackSpeed>(1);
@@ -557,7 +592,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   } | null>(null);
 
   const pausedRef = useRef(paused);
-  pausedRef.current = paused || activeDialogue !== null;
+  pausedRef.current = paused || photoMode || activeDialogue !== null;
 
   const difficultyRef = useRef<GameDifficulty>(difficulty);
   difficultyRef.current = difficulty;
@@ -600,6 +635,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   controlProfileRef.current = effectiveControlProfile;
 
   const callbacksRef = useRef({
+    onRegisterCapturePrep,
     onCloseReplay,
     onActivateInventoryPowerUp,
     onToggleHint,
@@ -615,6 +651,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     onElapsedTick,
   });
   callbacksRef.current = {
+    onRegisterCapturePrep,
     onCloseReplay,
     onActivateInventoryPowerUp,
     onToggleHint,
@@ -681,6 +718,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     jumpHeld: false,
     jumpJustPressed: false,
     phaseJustPressed: false,
+    foldJustPressed: false,
     echoJustPressed: false,
     inkCastJustPressed: false,
     interactJustPressed: false,
@@ -718,6 +756,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
   useEffect(() => {
     setActiveLore(null);
     setPhasePlaneB(false);
+    setCanvasFoldedHud(false);
+    setGhostPaceHud(null);
     setGravityQuadHud(chapter.initialGravityQuad ?? 0);
     setInkCastChargesHud(2);
     setEchoStateHud('ready');
@@ -743,6 +783,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     touchInputRef.current.jumpHeld = false;
     touchInputRef.current.jumpJustPressed = false;
     touchInputRef.current.phaseJustPressed = false;
+    touchInputRef.current.foldJustPressed = false;
     touchInputRef.current.echoJustPressed = false;
     touchInputRef.current.inkCastJustPressed = false;
     touchInputRef.current.interactJustPressed = false;
@@ -788,6 +829,20 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     }
     let distortion4DMix = 0;
     const distortionClockStart = performance.now();
+    let lastShaderRenderArgs: Parameters<InkShaderBackgroundController['render']> | null =
+      null;
+    let lastDistortionRenderArgs:
+      | Parameters<Distortion4DController['render']>[0]
+      | null = null;
+
+    callbacksRef.current.onRegisterCapturePrep?.(() => {
+      if (shaderBg?.active && lastShaderRenderArgs) {
+        shaderBg.render(...lastShaderRenderArgs);
+      }
+      if (distortion4D?.active && lastDistortionRenderArgs) {
+        distortion4D.render(lastDistortionRenderArgs);
+      }
+    });
 
     // Reusable offscreen fog-of-war radial lighting canvas (half-res for silky falloff & high FPS)
     const fogCanvas = document.createElement('canvas');
@@ -816,6 +871,74 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       return { vw, vh, measured: rect.width > 2 && rect.height > 2 };
     };
 
+    const rawCreases: FoldCreaseDef[] =
+      chapter.foldCreases && chapter.foldCreases.length > 0
+        ? chapter.foldCreases
+        : bossRushModifierRef.current === 'folded_arena' && chapter.bossEncounter
+          ? [
+              {
+                id: 'arena_fold_center',
+                x1: Math.max(180, chapter.bossEncounter.x - 150),
+                x2: Math.min(chapter.worldWidth - 180, chapter.bossEncounter.x + 150),
+                label: 'Arena Seam',
+              },
+            ]
+          : [];
+    const sortedCreases = [...rawCreases].sort((a, b) => a.x1 - b.x1);
+    const hasCanvasFold = Boolean(
+      chapter.abilities.canvasFold || sortedCreases.length > 0,
+    );
+    let canvasFolded = false;
+    let foldMix = 0;
+
+    const getFoldOffsetX = (origX: number, mix = foldMix): number => {
+      if (mix <= 0.0001 || sortedCreases.length === 0) return 0;
+      let shift = 0;
+      for (const c of sortedCreases) {
+        if (origX >= c.x2) {
+          shift -= (c.x2 - c.x1) * mix;
+        } else if (origX > c.x1) {
+          shift -= (origX - c.x1) * mix;
+        }
+      }
+      return shift;
+    };
+    const foldedX = (origX: number, mix = foldMix): number =>
+      origX + getFoldOffsetX(origX, mix);
+    const unfoldX = (fx: number, mix = foldMix): number => {
+      if (mix <= 0.0001 || sortedCreases.length === 0) return fx;
+      let accCollapse = 0;
+      for (const c of sortedCreases) {
+        const seam = c.x1 - accCollapse;
+        const width = c.x2 - c.x1;
+        const remWidth = width * (1 - mix);
+        if (fx <= seam) return fx + accCollapse;
+        if (fx <= seam + remWidth) {
+          const ratio = remWidth > 0.001 ? (fx - seam) / remWidth : 0;
+          return c.x1 + width * ratio;
+        }
+        accCollapse += width * mix;
+      }
+      return fx + accCollapse;
+    };
+    const isInsideFoldPocket = (
+      x1: number,
+      x2 = x1,
+      mix = foldMix,
+    ): boolean => {
+      if (mix <= 0.36 || sortedCreases.length === 0) return false;
+      for (const c of sortedCreases) {
+        if (x1 >= c.x1 - 4 && x2 <= c.x2 + 4) return true;
+      }
+      return false;
+    };
+    const getFoldedWorldWidth = (mix = foldMix): number => {
+      if (mix <= 0.0001 || sortedCreases.length === 0) return chapter.worldWidth;
+      let collapsed = 0;
+      for (const c of sortedCreases) collapsed += (c.x2 - c.x1) * mix;
+      return Math.max(600, chapter.worldWidth - collapsed);
+    };
+
     const computeCameraFraming = (
       px: number,
       py: number,
@@ -833,7 +956,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         hasMobileControls || isCompactHeight
           ? topSafe + clearPlayH * 0.5
           : vh * 0.56;
-      const maxCamX = Math.max(0, chapter.worldWidth - vw);
+      const maxCamX = Math.max(0, getFoldedWorldWidth() - vw);
       const maxCamY = Math.max(0, chapter.worldHeight + bottomUiInset - vh);
       const targetX = Math.max(0, Math.min(maxCamX, px - vw * 0.38));
       const targetY = Math.max(0, Math.min(maxCamY, py - anchorScreenY));
@@ -901,7 +1024,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       shield: 0,
       timeDilation: 0,
     };
-    const collectibleOffsets = new Map<string, { x: number; y: number }>();
+    const collectibleOffsets = new Map<string, { dx: number; dy: number }>();
 
     const player = {
       x: spawnPos.x,
@@ -1066,14 +1189,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       string,
       { x: number; y: number; dx: number; dy: number }
     >();
+    const platRawX = new Map<string, number>();
     chapter.platforms.forEach((p) => {
       const preOpened =
         (p.kind === 'bridge' || p.kind === 'gate') &&
         chapter.switches.some(
           (sw) => sw.targetPlatformId === p.id && switchActivated.get(sw.id),
         );
+      const initRawX = p.x + (preOpened ? p.activeOffsetX || 0 : 0);
+      platRawX.set(p.id, initRawX);
       platPos.set(p.id, {
-        x: p.x + (preOpened ? p.activeOffsetX || 0 : 0),
+        x: initRawX,
         y: p.y + (preOpened ? p.activeOffsetY || 0 : 0),
         dx: 0,
         dy: 0,
@@ -1246,6 +1372,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       touchInputRef.current.jumpHeld = false;
       touchInputRef.current.jumpJustPressed = false;
       touchInputRef.current.phaseJustPressed = false;
+      touchInputRef.current.foldJustPressed = false;
       touchInputRef.current.echoJustPressed = false;
       touchInputRef.current.inkCastJustPressed = false;
       touchInputRef.current.interactJustPressed = false;
@@ -1445,6 +1572,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     }
 
     function isPlatformSolid(p: PlatformDef): boolean {
+      const rawX = platRawX.get(p.id) ?? p.x;
+      if (isInsideFoldPocket(rawX, rawX + p.w)) return false;
       if (p.kind === 'ink_pool' || p.kind === 'water_pool') return false;
       if (p.kind === 'phase_a') return !isPlaneB;
       if (p.kind === 'phase_b') return isPlaneB;
@@ -1596,6 +1725,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       anomalyPortalCooldown.clear();
       anomalyPortalGlobalLockUntil = 0;
       callbacksRef.current.onPowerUpChange({ ...EMPTY_ACTIVE_POWERUPS });
+      canvasFolded = false;
+      foldMix = 0;
+      setCanvasFoldedHud(false);
       isPlaneB = false;
       setPhasePlaneB(false);
       gravityQuad = checkpointGravityQuad;
@@ -2082,6 +2214,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
     let lastTime = performance.now();
     let rafId = 0;
     let lastNearbyId: string | null = null;
+    let lastGhostHudSyncAt = 0;
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
@@ -2258,12 +2391,56 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
       } else if (!pausedRef.current) {
         const diffCfg = getDifficultyConfig(difficultyRef.current);
+        const rushPaceScale =
+          bossRushModifierRef.current === 'hyper_pace' ? 1.28 : 1;
         simTime += dt;
-        movingTime += dt * diffCfg.platformSpeedScale;
+        movingTime += dt * diffCfg.platformSpeedScale * rushPaceScale;
         replayElapsedMs += dt * 1000;
         replaySampleAccumMs += dt * 1000;
         if (!player.completed) {
           callbacksRef.current.onElapsedTick(dt);
+        }
+
+        if (hasCanvasFold) {
+          const prevFoldMix = foldMix;
+          const targetFoldMix = canvasFolded ? 1 : 0;
+          if (Math.abs(targetFoldMix - foldMix) > 0.0005) {
+            const rawPlayerX = unfoldX(player.x, prevFoldMix);
+            const rawCastLedges = castLedges.map((cl) => ({
+              cl,
+              rawX: unfoldX(cl.x, prevFoldMix),
+            }));
+            foldMix =
+              foldMix + (targetFoldMix - foldMix) * Math.min(1, 14 * dt);
+            if (Math.abs(targetFoldMix - foldMix) < 0.002) {
+              foldMix = targetFoldMix;
+            }
+            player.x = foldedX(rawPlayerX, foldMix);
+            for (const entry of rawCastLedges) {
+              entry.cl.x = foldedX(entry.rawX, foldMix);
+            }
+          }
+        }
+
+        if (
+          (ghostReplayRef.current || speedrunBestMsRef.current != null) &&
+          now - lastGhostHudSyncAt >= 80
+        ) {
+          lastGhostHudSyncAt = now;
+          const gReplay = ghostReplayRef.current;
+          const ghostFrame =
+            gReplay && showGhostRef.current
+              ? sampleReplayFrame(gReplay.frames, replayElapsedMs)
+              : null;
+          const deltaMs = ghostFrame
+            ? Math.round(((ghostFrame.x - player.x) / BASE_MOVE_SPEED) * 1000)
+            : null;
+          setGhostPaceHud({
+            elapsedMs: Math.round(replayElapsedMs),
+            deltaMs,
+            bestMs: speedrunBestMsRef.current ?? null,
+            ghostLabel: gReplay ? (gReplay.playerName ?? 'Ghost') : null,
+          });
         }
 
         const performVoidBlink = () => {
@@ -2491,8 +2668,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
         for (const sw of chapter.switches) {
           if (sw.kind !== 'hold_plate') continue;
+          if (isInsideFoldPocket(sw.x)) {
+            holdPlateDepressed.set(sw.id, false);
+            continue;
+          }
           const swBasis = getGravityBasis(mountToQuad(sw.mount, 0));
-          const plateCx = sw.x - swBasis.gx * 10;
+          const plateCx = foldedX(sw.x) - swBasis.gx * 10;
           const plateCy = sw.y - swBasis.gy * 10;
           const dotOn =
             player.deadTimer <= 0 &&
@@ -2513,7 +2694,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               (Math.sin(movingTime * (p.speed || 1.4) + (p.phaseOffset || 0)) +
                 1) *
               0.5;
-            const nx = p.x + (p.moveX || 0) * t;
+            const rawX = p.x + (p.moveX || 0) * t;
+            platRawX.set(p.id, rawX);
+            const nx = foldedX(rawX);
             const ny = p.y + (p.moveY || 0) * t;
             pos.dx = nx - pos.x;
             pos.dy = ny - pos.y;
@@ -2537,15 +2720,19 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             const rate = p.kind === 'hold_gate' ? 7.5 : 5.5;
             const nextT = curT + (targetT - curT) * Math.min(1, rate * dt);
             platformAnimT.set(p.id, nextT);
-            const nx = p.x + (p.activeOffsetX || 0) * nextT;
+            const rawX = p.x + (p.activeOffsetX || 0) * nextT;
+            platRawX.set(p.id, rawX);
+            const nx = foldedX(rawX);
             const ny = p.y + (p.activeOffsetY || 0) * nextT;
             pos.dx = nx - pos.x;
             pos.dy = ny - pos.y;
             pos.x = nx;
             pos.y = ny;
           } else {
-            pos.dx = 0;
+            const nx = foldedX(p.x);
+            pos.dx = nx - pos.x;
             pos.dy = 0;
+            pos.x = nx;
           }
 
           if (p.kind === 'crumble') {
@@ -2572,12 +2759,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
 
         // Update patrolling & predatory Ink Enemies scaled by difficulty and Time Dilation
+        const rawPlayerXForEnemies = unfoldX(player.x);
         for (const blob of inkBlobs) {
           blob.update(
             dt,
             difficultyRef.current,
-            timeDilationScale,
-            player.x,
+            timeDilationScale * rushPaceScale,
+            rawPlayerXForEnemies,
             player.y,
           );
         }
@@ -2610,7 +2798,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           // Check NPC proximity
           let foundNpc: NpcDef | null = null;
           for (const npc of chapter.npcs) {
-            const d = Math.hypot(player.x - npc.x, player.y - (npc.y - 16));
+            if (isInsideFoldPocket(npc.x)) continue;
+            const d = Math.hypot(
+              player.x - foldedX(npc.x),
+              player.y - (npc.y - 16),
+            );
             if (d < 64) {
               foundNpc = npc;
               break;
@@ -2650,10 +2842,54 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             isAnyJustPressed(kb.inkCast) ||
             touchInputRef.current.inkCastJustPressed;
 
+          const foldJustPressed =
+            hasCanvasFold &&
+            (isAnyJustPressed(['KeyV', 'KeyG']) ||
+              (!chapter.abilities.echoClone && isAnyJustPressed(kb.echo)) ||
+              touchInputRef.current.foldJustPressed);
+
           touchInputRef.current.jumpJustPressed = false;
           touchInputRef.current.phaseJustPressed = false;
+          touchInputRef.current.foldJustPressed = false;
           touchInputRef.current.echoJustPressed = false;
           touchInputRef.current.inkCastJustPressed = false;
+
+          if (foldJustPressed) {
+            canvasFolded = !canvasFolded;
+            setCanvasFoldedHud(canvasFolded);
+            soundEngine.playCanvasFold(canvasFolded);
+            addShake(0.22);
+            const rawPxNow = unfoldX(player.x);
+            if (canvasFolded) {
+              for (const c of sortedCreases) {
+                if (rawPxNow >= c.x1 - 2 && rawPxNow <= c.x2 + 2) {
+                  const mid = (c.x1 + c.x2) * 0.5;
+                  const targetRaw =
+                    rawPxNow < mid ? c.x1 - DOT_RADIUS - 3 : c.x2 + DOT_RADIUS + 3;
+                  player.x = foldedX(targetRaw, foldMix);
+                  break;
+                }
+              }
+            }
+            for (const c of sortedCreases) {
+              const seamFx = foldedX(c.x1, foldMix);
+              splashRipples.push({
+                x: seamFx,
+                y: player.y,
+                life: 0,
+                maxLife: 0.45,
+                maxRadius: 46,
+                color: '#A78BFA',
+              });
+              spawnParticles(seamFx, player.y, 10, '#C4B5FD', 155);
+            }
+            spawnFloatingText(
+              player.x,
+              player.y - 26,
+              canvasFolded ? 'Canvas Folded!' : 'Canvas Unfolded',
+              '#C4B5FD',
+            );
+          }
 
           // Record 3.5s trailing echo path buffer
           if (
@@ -2919,7 +3155,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             }
 
             const currentMoveSpeed =
-              speedRemaining > 0 ? BASE_MOVE_SPEED * 1.42 : BASE_MOVE_SPEED;
+              (speedRemaining > 0 ? BASE_MOVE_SPEED * 1.42 : BASE_MOVE_SPEED) *
+              (bossRushModifierRef.current === 'hyper_pace' ? 1.08 : 1);
 
             let moveTangentInput = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
             if (gBasis.gx !== 0 && moveTangentInput === 0 && moveDownAssist) {
@@ -3039,13 +3276,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             if (gBasis.gy !== 0) {
               player.x += player.vx * dt;
               if (isIntroDropping && startPlat) {
-                const safeMinX = startPlat.x + DOT_RADIUS + 10;
-                const safeMaxX = startPlat.x + startPlat.w - DOT_RADIUS - 10;
+                const startFx = foldedX(startPlat.x);
+                const safeMinX = startFx + DOT_RADIUS + 10;
+                const safeMaxX = startFx + startPlat.w - DOT_RADIUS - 10;
                 player.x = Math.max(safeMinX, Math.min(safeMaxX, player.x));
               } else {
                 player.x = Math.max(
                   DOT_RADIUS + 10,
-                  Math.min(chapter.worldWidth - DOT_RADIUS - 10, player.x),
+                  Math.min(getFoldedWorldWidth() - DOT_RADIUS - 10, player.x),
                 );
               }
               for (const p of chapter.platforms) {
@@ -3494,7 +3732,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             (gBasis.gy === 1 && player.y > chapter.worldHeight + 90) ||
             (gBasis.gy === -1 && player.y < -180) ||
             (gBasis.gx === -1 && player.x < -140) ||
-            (gBasis.gx === 1 && player.x > chapter.worldWidth + 140)
+            (gBasis.gx === 1 && player.x > getFoldedWorldWidth() + 140)
           ) {
             triggerDeath();
           }
@@ -3502,7 +3740,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           // Gravity Prisms (supports 4-way directions + cw/ccw/flip)
           if (simTime >= gravityFlipCooldownUntil && !activeInkStream) {
             for (const gp of chapter.gravityPrisms ?? []) {
-              if (Math.hypot(player.x - gp.x, player.y - gp.y) < DOT_RADIUS + 20) {
+              if (isInsideFoldPocket(gp.x)) continue;
+              const gpX = foldedX(gp.x);
+              if (Math.hypot(player.x - gpX, player.y - gp.y) < DOT_RADIUS + 20) {
                 const nextQuad: GravityQuad =
                   gp.targetDir === 'down'
                     ? 0
@@ -3545,9 +3785,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                         : nextQuad === 2
                           ? 'Gravity Up!'
                           : 'Gravity Right!';
-                  spawnParticles(gp.x, gp.y, 16, gpColor, 180);
+                  spawnParticles(gpX, gp.y, 16, gpColor, 180);
                   spawnFloatingText(
-                    gp.x - nb.gx * 24,
+                    gpX - nb.gx * 24,
                     gp.y - nb.gy * 24,
                     gpLabel,
                     gpColor,
@@ -3565,10 +3805,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             chapter.anomalyPortals?.length
           ) {
             for (const ap of chapter.anomalyPortals) {
+              if (isInsideFoldPocket(ap.x)) continue;
               const readyAt = anomalyPortalCooldown.get(ap.id) ?? 0;
               if (simTime < readyAt) continue;
               const apR = ap.radius ?? 22;
-              if (Math.hypot(player.x - ap.x, player.y - ap.y) < DOT_RADIUS + apR - 2) {
+              const apX = foldedX(ap.x);
+              if (Math.hypot(player.x - apX, player.y - ap.y) < DOT_RADIUS + apR - 2) {
                 const rotStep = ap.rotateDir === 'ccw' ? 3 : 1;
                 const nextQuad = ((gravityQuad + rotStep) % 4) as GravityQuad;
                 gravityQuad = nextQuad;
@@ -3584,7 +3826,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 const hasExit =
                   typeof ap.exitX === 'number' && typeof ap.exitY === 'number';
                 if (hasExit) {
-                  player.x = ap.exitX!;
+                  player.x = foldedX(ap.exitX!);
                   player.y = ap.exitY!;
                 }
 
@@ -3676,15 +3918,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           // Ink-Stream Conduits capture check
           if (!activeInkStream && simTime >= inkStreamCooldownUntil) {
             for (const st of chapter.inkStreams ?? []) {
-              const dStart = Math.hypot(player.x - st.x1, player.y - st.y1);
+              const sx1 = foldedX(st.x1);
+              const sx2 = foldedX(st.x2);
+              const dStart = Math.hypot(player.x - sx1, player.y - st.y1);
               const dEnd = st.bidirectional
-                ? Math.hypot(player.x - st.x2, player.y - st.y2)
+                ? Math.hypot(player.x - sx2, player.y - st.y2)
                 : Infinity;
               if (dStart < 34 || dEnd < 34) {
                 const reverse = dEnd < dStart;
-                const fromX = reverse ? st.x2 : st.x1;
+                const fromX = reverse ? sx2 : sx1;
                 const fromY = reverse ? st.y2 : st.y1;
-                const toX = reverse ? st.x1 : st.x2;
+                const toX = reverse ? sx1 : sx2;
                 const toY = reverse ? st.y1 : st.y2;
                 const dist = Math.hypot(toX - fromX, toY - fromY);
                 const streamColor = st.color ?? chapter.theme.accent;
@@ -3726,9 +3970,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           for (const sw of chapter.switches) {
             if (sw.kind === 'hold_plate') continue;
             if (switchActivated.get(sw.id)) continue;
+            if (isInsideFoldPocket(sw.x)) continue;
             const swBasis = getGravityBasis(mountToQuad(sw.mount, 0));
+            const swFx = foldedX(sw.x);
             const hitX =
-              sw.kind === 'seal_pylon' ? sw.x - swBasis.gx * 14 : sw.x - swBasis.gx * 10;
+              sw.kind === 'seal_pylon' ? swFx - swBasis.gx * 14 : swFx - swBasis.gx * 10;
             const hitY =
               sw.kind === 'seal_pylon' ? sw.y - swBasis.gy * 14 : sw.y - swBasis.gy * 10;
             const dist = Math.hypot(player.x - hitX, player.y - hitY);
@@ -3748,7 +3994,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 spawnParticles(hitX, hitY, 22, '#22D3EE', 210);
                 spawnParticles(hitX, hitY, 12, '#FDE047', 175);
                 spawnFloatingText(
-                  sw.x - swBasis.gx * 34,
+                  swFx - swBasis.gx * 34,
                   sw.y - swBasis.gy * 34,
                   sw.label ? `${sw.label} Shattered!` : 'Seal Shattered!',
                   '#FDE047',
@@ -3757,7 +4003,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 soundEngine.playSwitch();
                 spawnParticles(hitX, hitY, 14, '#10B981', 160);
                 spawnFloatingText(
-                  sw.x - swBasis.gx * 32,
+                  swFx - swBasis.gx * 32,
                   sw.y - swBasis.gy * 32,
                   sw.kind === 'trigger_plate'
                     ? 'Bridge Extended'
@@ -3780,6 +4026,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           // Boss Encounter logic (HP synced to remaining Seal Pylons)
           if (chapter.bossEncounter) {
             const boss = chapter.bossEncounter;
+            const bossX = foldedX(boss.x);
             const sealsLeft = sealPylonSwitches.filter(
               (sw) => !switchActivated.get(sw.id),
             ).length;
@@ -3817,9 +4064,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 soundEngine.playGravityFlip(gravityQuad !== 0);
               }
               addShake(0.45);
-              spawnParticles(boss.x, boss.y, 26, '#FDE047', 230);
+              spawnParticles(bossX, boss.y, 26, '#FDE047', 230);
               spawnFloatingText(
-                boss.x,
+                bossX,
                 boss.y + 56,
                 'PHASE II · GRAVITY INVERTED!',
                 '#FDE047',
@@ -3843,32 +4090,33 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               }
               soundEngine.playBossDefeat();
               addShake(0.65);
-              spawnParticles(boss.x, boss.y, 40, '#FDE047', 280);
-              spawnParticles(boss.x, boss.y, 28, '#22D3EE', 230);
+              spawnParticles(bossX, boss.y, 40, '#FDE047', 280);
+              spawnParticles(bossX, boss.y, 28, '#22D3EE', 230);
               spawnFloatingText(
-                boss.x,
+                bossX,
                 boss.y - 32,
                 `${boss.name} Vanquished!`,
                 '#34D399',
               );
             } else if (bossHp > 0) {
-              bossAttackTimer -= dt * timeDilationScale;
+              bossAttackTimer -= dt * timeDilationScale * rushPaceScale;
               if (bossAttackTimer <= 0) {
                 const inPhase2 = bossHp <= Math.ceil(boss.maxHp * 0.5);
                 bossAttackTimer =
-                  (boss.attackInterval ?? 2.6) * (inPhase2 ? 0.8 : 1);
+                  ((boss.attackInterval ?? 2.6) * (inPhase2 ? 0.8 : 1)) /
+                  rushPaceScale;
 
                 // Aimed orb spread toward Dot
                 const angToPlayer = Math.atan2(
                   player.y - boss.y,
-                  player.x - boss.x,
+                  player.x - bossX,
                 );
                 const spreadAngles = inPhase2 ? [-0.26, 0, 0.26] : [-0.18, 0.18];
-                const projSpeed = inPhase2 ? 275 : 235;
+                const projSpeed = (inPhase2 ? 275 : 235) * rushPaceScale;
                 for (const offsetAng of spreadAngles) {
                   const a = angToPlayer + offsetAng;
                   bossProjectiles.push({
-                    x: boss.x + Math.cos(a) * (boss.radius * 0.65),
+                    x: bossX + Math.cos(a) * (boss.radius * 0.65),
                     y: boss.y + Math.sin(a) * (boss.radius * 0.65),
                     vx: Math.cos(a) * projSpeed,
                     vy: Math.sin(a) * projSpeed,
@@ -3908,7 +4156,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               if (
                 pr.life >= pr.maxLife ||
                 pr.x < -80 ||
-                pr.x > chapter.worldWidth + 80 ||
+                pr.x > getFoldedWorldWidth() + 80 ||
                 pr.y < -120 ||
                 pr.y > chapter.worldHeight + 120
               ) {
@@ -3919,7 +4167,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 Math.hypot(player.x - pr.x, player.y - pr.y) <
                 DOT_RADIUS + pr.radius - 2
               ) {
-                if (invincibleRemaining > 0 || shieldRemaining > 0) {
+                const canSoak =
+                  bossRushModifierRef.current !== 'glass_ink' &&
+                  (invincibleRemaining > 0 || shieldRemaining > 0);
+                if (canSoak) {
                   spawnParticles(pr.x, pr.y, 10, '#22D3EE', 160);
                   bossProjectiles.splice(i, 1);
                 } else {
@@ -3932,6 +4183,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
           // Hazards: spikes, cyclic pulse_barrier beams (vertical & horizontal, occluded by Echo), and saw_orbs
           for (const h of chapter.hazards) {
+            if (isInsideFoldPocket(h.x, h.x + h.w)) continue;
+            const hx = foldedX(h.x);
             if (h.kind === 'pulse_barrier') {
               const cycle = Math.max(0.5, h.cycleDuration ?? 2.5);
               const activeDur = Math.max(0.2, h.activeDuration ?? 1.0);
@@ -3947,13 +4200,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   Boolean(echoClone) &&
                   Math.abs(echoClone!.y - (h.y + h.h * 0.5)) <
                     DOT_RADIUS + h.h * 0.5 + 10 &&
-                  echoClone!.x + DOT_RADIUS > h.x &&
-                  echoClone!.x - DOT_RADIUS < h.x + h.w;
+                  echoClone!.x + DOT_RADIUS > hx &&
+                  echoClone!.x - DOT_RADIUS < hx + h.w;
                 const effectiveRightX = echoBlocksBeam
-                  ? Math.max(h.x + 8, echoClone!.x - DOT_RADIUS - 10)
-                  : h.x + h.w;
+                  ? Math.max(hx + 8, echoClone!.x - DOT_RADIUS - 10)
+                  : hx + h.w;
                 if (
-                  player.x + DOT_RADIUS - 2 > h.x &&
+                  player.x + DOT_RADIUS - 2 > hx &&
                   player.x - DOT_RADIUS + 2 < effectiveRightX &&
                   player.y + DOT_RADIUS - 3 > h.y &&
                   player.y - DOT_RADIUS + 3 < h.y + h.h
@@ -3971,7 +4224,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               } else {
                 const echoBlocksBeam =
                   Boolean(echoClone) &&
-                  Math.abs(echoClone!.x - (h.x + h.w * 0.5)) <
+                  Math.abs(echoClone!.x - (hx + h.w * 0.5)) <
                     DOT_RADIUS + h.w * 0.5 + 10 &&
                   echoClone!.y + DOT_RADIUS > h.y &&
                   echoClone!.y - DOT_RADIUS < h.y + h.h;
@@ -3979,13 +4232,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   ? Math.max(h.y + 8, echoClone!.y - DOT_RADIUS - 10)
                   : h.y + h.h;
                 if (
-                  player.x + DOT_RADIUS - 3 > h.x &&
-                  player.x - DOT_RADIUS + 3 < h.x + h.w &&
+                  player.x + DOT_RADIUS - 3 > hx &&
+                  player.x - DOT_RADIUS + 3 < hx + h.w &&
                   player.y + DOT_RADIUS - 2 > h.y &&
                   player.y - DOT_RADIUS + 2 < effectiveBottomY
                 ) {
                   if (invincibleRemaining > 0) {
-                    player.vx = player.x < h.x + h.w * 0.5 ? -230 : 230;
+                    player.vx = player.x < hx + h.w * 0.5 ? -230 : 230;
                     player.vy = -gBasis.gy * 210;
                     addShake(0.25);
                     spawnParticles(player.x, player.y, 8, '#38BDF8', 140);
@@ -4006,7 +4259,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 ) *
                   0.5 +
                 0.5;
-              const cx = h.x + h.w * 0.5 + (h.moveX ?? 0) * osc;
+              const cx = hx + h.w * 0.5 + (h.moveX ?? 0) * osc;
               const cy = h.y + h.h * 0.5 + (h.moveY ?? 0) * osc;
               const orbR = h.radius ?? 13;
               if (Math.hypot(player.x - cx, player.y - cy) < DOT_RADIUS + orbR - 3) {
@@ -4027,7 +4280,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               const floatY = prefersReducedMotion
                 ? 0
                 : Math.sin(simTime * 3.1 + (h.phaseOffset ?? 0)) * 5;
-              const wx = h.x + h.w * 0.5;
+              const wx = hx + h.w * 0.5;
               const wy = h.y + h.h * 0.5 + floatY;
               const warpR = h.radius ?? 16;
               const readyAt = inkWarpCooldown.get(h.id) ?? 0;
@@ -4073,7 +4326,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                     const maxX = Math.max(wx, pcx);
                     for (const gp of lockedGates) {
                       const gPos = platPos.get(gp.id);
-                      const gx = (gPos?.x ?? gp.x) + gp.w * 0.5;
+                      const gx = (gPos?.x ?? foldedX(gp.x)) + gp.w * 0.5;
                       if (gx > minX && gx < maxX) return false;
                     }
                     return true;
@@ -4104,14 +4357,16 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                     const candY = tPos.y - DOT_RADIUS - 4;
                     let minHazardDist = Infinity;
                     for (const hz of chapter.hazards) {
-                      const hx = hz.x + hz.w * 0.5;
+                      if (isInsideFoldPocket(hz.x, hz.x + hz.w)) continue;
+                      const hzX = foldedX(hz.x) + hz.w * 0.5;
                       const hy = hz.y + hz.h * 0.5;
-                      const hd = Math.hypot(candX - hx, candY - hy);
+                      const hd = Math.hypot(candX - hzX, candY - hy);
                       if (hd < minHazardDist) minHazardDist = hd;
                     }
                     for (const blob of inkBlobs) {
                       if (!blob.alive) continue;
-                      const bd = Math.hypot(candX - blob.x, candY - blob.centerY);
+                      const bx = blob.x + getFoldOffsetX(blob.def.minX);
+                      const bd = Math.hypot(candX - bx, candY - blob.centerY);
                       if (bd < minHazardDist) minHazardDist = bd;
                     }
                     if (minHazardDist > bestClearance) {
@@ -4192,16 +4447,16 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             }
 
             if (
-              player.x + DOT_RADIUS - 4 > h.x &&
-              player.x - DOT_RADIUS + 4 < h.x + h.w &&
+              player.x + DOT_RADIUS - 4 > hx &&
+              player.x - DOT_RADIUS + 4 < hx + h.w &&
               player.y + DOT_RADIUS - 3 > h.y &&
               player.y - DOT_RADIUS + 4 < h.y + h.h
             ) {
               if (invincibleRemaining > 0) {
                 player.vx = -gBasis.gx * 380;
                 player.vy = -gBasis.gy * 380;
-                if (gBasis.gx === -1) player.x = h.x + h.w + DOT_RADIUS + 2;
-                else if (gBasis.gx === 1) player.x = h.x - DOT_RADIUS - 2;
+                if (gBasis.gx === -1) player.x = hx + h.w + DOT_RADIUS + 2;
+                else if (gBasis.gx === 1) player.x = hx - DOT_RADIUS - 2;
                 else if (gBasis.gy === -1) player.y = h.y + h.h + DOT_RADIUS + 2;
                 else player.y = h.y - DOT_RADIUS - 2;
                 addShake(0.36);
@@ -4218,11 +4473,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             const diffCfg = getDifficultyConfig(difficultyRef.current);
             for (const blob of inkBlobs) {
               if (!blob.alive) continue;
-              if (blob.overlapsDot(player.x, player.y, DOT_RADIUS)) {
+              if (isInsideFoldPocket(blob.def.minX, blob.def.maxX)) continue;
+              const blobShiftX = getFoldOffsetX(blob.def.minX);
+              const blobX = blob.x + blobShiftX;
+              if (blob.overlapsDot(player.x - blobShiftX, player.y, DOT_RADIUS)) {
                 const isStomp = blob.canBeStompedAlong(
-                  prevPlayerX,
+                  prevPlayerX - blobShiftX,
                   prevPlayerY,
-                  player.x,
+                  player.x - blobShiftX,
                   player.y,
                   preCollisionVx,
                   preCollisionVy,
@@ -4230,23 +4488,26 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   gBasis.gy,
                 );
 
-                if (invincibleRemaining > 0 || shieldRemaining > 0) {
+                const shieldCanDisperse =
+                  bossRushModifierRef.current !== 'glass_ink' &&
+                  shieldRemaining > 0;
+                if (invincibleRemaining > 0 || shieldCanDisperse) {
                   const shieldedOnly =
-                    shieldRemaining > 0 && invincibleRemaining <= 0;
+                    shieldCanDisperse && invincibleRemaining <= 0;
                   blob.alive = false;
                   inkBlobInAlertRange.delete(blob.def.id);
                   callbacksRef.current.onEnemyDefeated?.();
                   soundEngine.playInkBlobEncounter('disperse');
                   addShake(0.22);
                   spawnParticles(
-                    blob.x,
+                    blobX,
                     blob.centerY,
                     16,
                     shieldedOnly ? '#22D3EE' : chapter.theme.accent,
                     190,
                   );
                   spawnFloatingText(
-                    blob.x,
+                    blobX,
                     blob.centerY - 16,
                     shieldedOnly ? 'Shield · Ink Dispersed' : 'Ink Dispersed',
                     shieldedOnly ? '#22D3EE' : chapter.theme.accent,
@@ -4260,7 +4521,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
                   if (gBasis.gx !== 0) {
                     player.x =
-                      blob.x - gBasis.gx * (blob.radius + DOT_RADIUS - 4);
+                      blobX - gBasis.gx * (blob.radius + DOT_RADIUS - 4);
                     player.vx = -gBasis.gx * 420;
                   } else {
                     player.y =
@@ -4276,21 +4537,21 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   }
 
                   spawnParticles(
-                    blob.x,
+                    blobX,
                     blob.centerY,
                     12,
                     chapter.theme.isLightBg ? '#0F172A' : '#1E293B',
                     175,
                   );
                   spawnParticles(
-                    blob.x,
+                    blobX,
                     blob.centerY,
                     10,
                     chapter.theme.accent,
                     195,
                   );
                   spawnFloatingText(
-                    blob.x,
+                    blobX,
                     blob.centerY - 16,
                     'Ink Defeated',
                     chapter.theme.accent,
@@ -4303,7 +4564,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               }
 
               const blobDist = Math.hypot(
-                player.x - blob.x,
+                player.x - blobX,
                 player.y - blob.centerY,
               );
               if (blobDist < 118) {
@@ -4324,13 +4585,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           // Collectibles (Coins 10, Prisms 25, Lumens 100) + Lumen Magnet attraction
           for (const col of chapter.collectibles) {
             if (collectedRef.current[col.id]) continue;
-            let cx = col.x;
-            let cy = col.y;
+            if (isInsideFoldPocket(col.x)) continue;
+            const baseCx = foldedX(col.x);
             const pulled = collectibleOffsets.get(col.id);
-            if (pulled) {
-              cx = pulled.x;
-              cy = pulled.y;
-            }
+            let cx = baseCx + (pulled?.dx ?? 0);
+            let cy = col.y + (pulled?.dy ?? 0);
             const dxToPlayer = player.x - cx;
             const dyToPlayer = player.y - cy;
             const dist = Math.hypot(dxToPlayer, dyToPlayer);
@@ -4338,7 +4597,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               const pullStep = Math.min(dist, 360 * dt);
               cx += (dxToPlayer / dist) * pullStep;
               cy += (dyToPlayer / dist) * pullStep;
-              collectibleOffsets.set(col.id, { x: cx, y: cy });
+              collectibleOffsets.set(col.id, { dx: cx - baseCx, dy: cy - col.y });
             }
             const nextDist = Math.hypot(player.x - cx, player.y - cy);
             if (nextDist < DOT_RADIUS + 18) {
@@ -4386,9 +4645,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
           // Power-Ups (Velocity Surge, Aegis Ward, Lumen Magnet, Radiant Flare, Feather Drift)
           for (const pu of chapter.powerUps) {
+            if (isInsideFoldPocket(pu.x)) continue;
+            const puX = foldedX(pu.x);
             const cd = powerUpCooldown.get(pu.id) || 0;
             if (simTime < cd) continue;
-            const dist = Math.hypot(player.x - pu.x, player.y - pu.y);
+            const dist = Math.hypot(player.x - puX, player.y - pu.y);
             if (dist < DOT_RADIUS + 18) {
               powerUpCooldown.set(pu.id, simTime + 12);
               soundEngine.playPowerUp(pu.kind);
@@ -4422,22 +4683,24 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               } else if (pu.kind === 'time_dilation') {
                 timeDilationRemaining = Math.max(timeDilationRemaining, duration);
               }
-              spawnParticles(pu.x, pu.y, 16, fxColor, 180);
-              spawnFloatingText(pu.x, pu.y - 18, fxLabel, fxColor);
+              spawnParticles(puX, pu.y, 16, fxColor, 180);
+              spawnFloatingText(puX, pu.y - 18, fxLabel, fxColor);
             }
           }
 
           // Air-Jump Prism Crystals
           for (const jc of chapter.jumpCrystals) {
+            if (isInsideFoldPocket(jc.x)) continue;
+            const jcX = foldedX(jc.x);
             const st = crystalMap.get(jc.id)!;
             if (simTime >= st.cooldownUntil) {
-              const dist = Math.hypot(player.x - jc.x, player.y - jc.y);
+              const dist = Math.hypot(player.x - jcX, player.y - jc.y);
               if (dist < DOT_RADIUS + 18) {
                 st.cooldownUntil = simTime + 2.2;
                 player.airJumpsRemaining = chapter.abilities.doubleJump ? 1 : 0;
                 soundEngine.playLumen(3);
-                spawnParticles(jc.x, jc.y, 12, '#38BDF8', 150);
-                spawnFloatingText(jc.x, jc.y - 18, 'Air Jump!', '#38BDF8');
+                spawnParticles(jcX, jc.y, 12, '#38BDF8', 150);
+                spawnFloatingText(jcX, jc.y - 18, 'Air Jump!', '#38BDF8');
               }
             }
           }
@@ -4449,17 +4712,19 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           for (let cpIdx = 0; cpIdx < chapter.checkpoints.length; cpIdx++) {
             const cp = chapter.checkpoints[cpIdx];
             if (cpIdx <= currentCpIdx) continue;
+            if (isInsideFoldPocket(cp.x)) continue;
+            const cpX = foldedX(cp.x);
             const cpQuad = mountToQuad(cp.mount, gravityQuad);
             const cpBasis = getGravityBasis(cpQuad);
             const dist = Math.hypot(
-              player.x - (cp.x - cpBasis.gx * 24),
+              player.x - (cpX - cpBasis.gx * 24),
               player.y - (cp.y - cpBasis.gy * 24),
             );
             if (dist < 38) {
               activeCheckpointId = cp.id;
               checkpointGravityQuad = cpQuad;
               spawnPos = {
-                x: cp.x - cpBasis.gx * (DOT_RADIUS + 4),
+                x: cpX - cpBasis.gx * (DOT_RADIUS + 4),
                 y: cp.y - cpBasis.gy * (DOT_RADIUS + 4),
               };
               replayEvents.push({
@@ -4469,14 +4734,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               });
               soundEngine.playCheckpoint();
               spawnParticles(
-                cp.x - cpBasis.gx * 36,
+                cpX - cpBasis.gx * 36,
                 cp.y - cpBasis.gy * 36,
                 14,
                 '#10B981',
                 130,
               );
               spawnFloatingText(
-                cp.x - cpBasis.gx * 52,
+                cpX - cpBasis.gx * 52,
                 cp.y - cpBasis.gy * 52,
                 'Checkpoint Saved',
                 '#10B981',
@@ -4491,7 +4756,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
           // Lore Beacons
           for (const lb of chapter.loreBeacons) {
-            const dist = Math.hypot(player.x - lb.x, player.y - (lb.y - 24));
+            if (isInsideFoldPocket(lb.x)) continue;
+            const dist = Math.hypot(player.x - foldedX(lb.x), player.y - (lb.y - 24));
             if (dist < 56 && lastLoreId !== lb.id) {
               lastLoreId = lb.id;
               loreHideAt = simTime + 5.6;
@@ -4524,11 +4790,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           }
 
           // Portal (gated if sealed by Anchor Seals)
+          const portalX = foldedX(chapter.portal.x);
           const sealsLeftCount = chapter.portalLockedBySeals
             ? sealPylonSwitches.filter((sw) => !switchActivated.get(sw.id)).length
             : 0;
           const portalDist = Math.hypot(
-            player.x - chapter.portal.x,
+            player.x - portalX,
             player.y - chapter.portal.y,
           );
           portalProximity =
@@ -4536,7 +4803,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               ? computePortalProximity(
                   player.x,
                   player.y,
-                  chapter.portal.x,
+                  portalX,
                   chapter.portal.y,
                   240,
                 )
@@ -4557,7 +4824,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               if (simTime >= lockedPortalHintCooldown) {
                 lockedPortalHintCooldown = simTime + 1.8;
                 spawnFloatingText(
-                  chapter.portal.x,
+                  portalX,
                   chapter.portal.y - 46,
                   `Break ${sealsLeftCount} Seal${sealsLeftCount > 1 ? 's' : ''} First!`,
                   '#FB7185',
@@ -5191,7 +5458,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         shakePower * maxOffset * (Math.cos(simTime * 63) * 0.65 + (Math.random() * 2 - 1) * 0.35);
 
       const targetPhaseMix = isPlaneB ? 1 : 0;
-      shaderPhaseMix += (targetPhaseMix - shaderPhaseMix) * Math.min(1, 5.5 * dt);
+      shaderPhaseMix += (targetPhaseMix - shaderPhaseMix) * Math.min(1, 5.5 * fxDt);
       const speedBoostNorm =
         speedRemaining > 0 ? Math.min(1, speedRemaining / 2) : 0;
 
@@ -5209,21 +5476,23 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ),
       );
       smoothedActProgress +=
-        (targetActProgress - smoothedActProgress) * Math.min(1, 3.2 * dt);
+        (targetActProgress - smoothedActProgress) * Math.min(1, 3.2 * fxDt);
       smoothedFogTravel +=
-        (stageTravelRatio - smoothedFogTravel) * Math.min(1, 2.6 * dt);
-      lumenFlare = Math.max(0, lumenFlare - dt * 0.44);
+        (stageTravelRatio - smoothedFogTravel) * Math.min(1, 2.6 * fxDt);
+      lumenFlare = Math.max(0, lumenFlare - fxDt * 0.44);
 
+      const shaderArgs: Parameters<InkShaderBackgroundController['render']> = [
+        prefersReducedMotion ? 0 : simTime,
+        camX - velLagX * 0.45,
+        camY - velLagY * 0.45,
+        shaderPhaseMix,
+        speedBoostNorm,
+        smoothedActProgress,
+        chapter.act,
+      ];
+      lastShaderRenderArgs = shaderArgs;
       const shaderRendered = shaderBg?.active
-        ? shaderBg.render(
-            prefersReducedMotion ? 0 : simTime,
-            camX - velLagX * 0.45,
-            camY - velLagY * 0.45,
-            shaderPhaseMix,
-            speedBoostNorm,
-            smoothedActProgress,
-            chapter.act,
-          )
+        ? shaderBg.render(...shaderArgs)
         : false;
 
       // === RENDER ===
@@ -5728,7 +5997,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       if (portalCamZoom > 1.0005) {
         const focusX = Math.max(
           0,
-          Math.min(viewW, chapter.portal.x - camX + shakeX),
+          Math.min(viewW, foldedX(chapter.portal.x) - camX + shakeX),
         );
         const focusY = Math.max(
           0,
@@ -5740,8 +6009,62 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       }
       ctx.translate(-camX + shakeX, -camY + shakeY);
 
+      // Draw Canvas Fold Crease Zones & Origami Seams (Act VII + Folded Arena)
+      if (hasCanvasFold && sortedCreases.length > 0) {
+        for (const crease of sortedCreases) {
+          const cx1 = foldedX(crease.x1);
+          const cx2 = foldedX(crease.x2);
+          const spanW = Math.max(0, cx2 - cx1);
+          ctx.save();
+          if (spanW > 2) {
+            ctx.fillStyle = canvasFolded
+              ? 'rgba(139, 92, 246, 0.16)'
+              : 'rgba(139, 92, 246, 0.08)';
+            ctx.fillRect(cx1, -80, spanW, chapter.worldHeight + 160);
+
+            ctx.strokeStyle = 'rgba(167, 139, 250, 0.25)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let sx = cx1 + 14; sx < cx2; sx += 28) {
+              ctx.moveTo(sx, 24);
+              ctx.lineTo(sx - 12, chapter.worldHeight - 24);
+            }
+            ctx.stroke();
+          }
+
+          // Crisp glowing origami seam edges
+          const seamColor = canvasFolded ? '#C4B5FD' : '#8B5CF6';
+          ctx.strokeStyle = seamColor;
+          ctx.lineWidth = canvasFolded ? 2.6 : 1.75;
+          ctx.setLineDash([8, 6]);
+          ctx.lineDashOffset = prefersReducedMotion ? 0 : -simTime * 28;
+          ctx.beginPath();
+          ctx.moveTo(cx1, 0);
+          ctx.lineTo(cx1, chapter.worldHeight);
+          if (spanW > 3) {
+            ctx.moveTo(cx2, 0);
+            ctx.lineTo(cx2, chapter.worldHeight);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (crease.label) {
+            ctx.font = '600 10px "JetBrains Mono", monospace';
+            ctx.fillStyle = canvasFolded ? '#DDD6FE' : 'rgba(196, 181, 253, 0.72)';
+            ctx.textAlign = 'center';
+            ctx.fillText(
+              canvasFolded ? `FOLDED · ${crease.label}` : crease.label,
+              (cx1 + cx2) * 0.5,
+              34,
+            );
+          }
+          ctx.restore();
+        }
+      }
+
       // Draw dashed circuit lines linking switches/plates to their target bridges/gates
       for (const sw of chapter.switches) {
+        if (isInsideFoldPocket(sw.x)) continue;
         const targetPos = platPos.get(sw.targetPlatformId);
         const targetDef = chapter.platforms.find(
           (p) => p.id === sw.targetPlatformId,
@@ -5756,7 +6079,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             : 'rgba(245, 158, 11, 0.32)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.moveTo(sw.x - swBasis.gx * 8, sw.y - swBasis.gy * 8);
+          ctx.moveTo(foldedX(sw.x) - swBasis.gx * 8, sw.y - swBasis.gy * 8);
           ctx.lineTo(
             targetPos.x + targetDef.w * 0.5,
             targetPos.y + targetDef.h * 0.5,
@@ -5768,6 +6091,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       const extrudeOffset = chapter.theme.depthHint * 14;
       for (const p of chapter.platforms) {
+        const rawPx = platRawX.get(p.id) ?? p.x;
+        if (isInsideFoldPocket(rawPx, rawPx + p.w)) continue;
         const pos = platPos.get(p.id)!;
         const solid = isPlatformSolid(p);
 
@@ -6160,8 +6485,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Ink-Stream Conduits
       for (const st of chapter.inkStreams ?? []) {
-        const dist = Math.hypot(st.x2 - st.x1, st.y2 - st.y1);
-        const ctrlX = (st.x1 + st.x2) * 0.5;
+        const sx1 = foldedX(st.x1);
+        const sx2 = foldedX(st.x2);
+        const dist = Math.hypot(sx2 - sx1, st.y2 - st.y1);
+        const ctrlX = (sx1 + sx2) * 0.5;
         const ctrlY =
           Math.min(st.y1, st.y2) - Math.min(72, Math.max(36, dist * 0.14));
         const stColor = st.color ?? chapter.theme.accent;
@@ -6172,8 +6499,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ctx.lineWidth = 10;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(st.x1, st.y1);
-        ctx.quadraticCurveTo(ctrlX, ctrlY, st.x2, st.y2);
+        ctx.moveTo(sx1, st.y1);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, sx2, st.y2);
         ctx.stroke();
 
         ctx.globalAlpha = 0.85;
@@ -6181,15 +6508,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ctx.setLineDash([10, 8]);
         ctx.lineDashOffset = prefersReducedMotion ? 0 : -simTime * 68;
         ctx.beginPath();
-        ctx.moveTo(st.x1, st.y1);
-        ctx.quadraticCurveTo(ctrlX, ctrlY, st.x2, st.y2);
+        ctx.moveTo(sx1, st.y1);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, sx2, st.y2);
         ctx.stroke();
         ctx.setLineDash([]);
 
         // Stream endpoints
         for (const [ex, ey, showNode] of [
-          [st.x1, st.y1, true],
-          [st.x2, st.y2, Boolean(st.bidirectional)],
+          [sx1, st.y1, true],
+          [sx2, st.y2, Boolean(st.bidirectional)],
         ] as const) {
           ctx.globalAlpha = showNode ? 0.92 : 0.45;
           ctx.fillStyle = stColor;
@@ -6205,6 +6532,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Gravity Prisms (4-way + cw/ccw/flip)
       for (const gp of chapter.gravityPrisms ?? []) {
+        if (isInsideFoldPocket(gp.x)) continue;
+        const gpX = foldedX(gp.x);
         const bob = prefersReducedMotion ? 0 : Math.sin(simTime * 2.8 + gp.x) * 4;
         const td = gp.targetDir;
         const pColor =
@@ -6216,7 +6545,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 ? '#22D3EE'
                 : '#FDE047';
         ctx.save();
-        ctx.translate(gp.x, gp.y + bob);
+        ctx.translate(gpX, gp.y + bob);
         const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
         halo.addColorStop(0, `${pColor}55`);
         halo.addColorStop(1, 'rgba(0,0,0,0)');
@@ -6274,6 +6603,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Anomaly Ink-Portals (90-degree gravity rotation apertures + optional paired warp tether)
       for (const ap of chapter.anomalyPortals ?? []) {
+        if (isInsideFoldPocket(ap.x)) continue;
+        const apX = foldedX(ap.x);
         const readyAt = anomalyPortalCooldown.get(ap.id) ?? 0;
         const onCd = simTime < readyAt;
         const apR = ap.radius ?? 22;
@@ -6283,6 +6614,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         const pCyan = '#22D3EE';
 
         if (typeof ap.exitX === 'number' && typeof ap.exitY === 'number') {
+          const exitFx = foldedX(ap.exitX);
           ctx.save();
           ctx.globalAlpha = onCd ? 0.2 : 0.42;
           ctx.strokeStyle = pCyan;
@@ -6290,11 +6622,11 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.setLineDash([7, 7]);
           ctx.lineDashOffset = prefersReducedMotion ? 0 : -simTime * 42;
           ctx.beginPath();
-          ctx.moveTo(ap.x, ap.y);
+          ctx.moveTo(apX, ap.y);
           ctx.quadraticCurveTo(
-            (ap.x + ap.exitX) * 0.5,
+            (apX + exitFx) * 0.5,
             Math.min(ap.y, ap.exitY) - 42,
-            ap.exitX,
+            exitFx,
             ap.exitY,
           );
           ctx.stroke();
@@ -6305,17 +6637,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ctx.strokeStyle = pCyan;
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.arc(ap.exitX, ap.exitY, 12, 0, Math.PI * 2);
+          ctx.arc(exitFx, ap.exitY, 12, 0, Math.PI * 2);
           ctx.stroke();
           ctx.fillStyle = '#0F172A';
           ctx.beginPath();
-          ctx.arc(ap.exitX, ap.exitY, 4.5, 0, Math.PI * 2);
+          ctx.arc(exitFx, ap.exitY, 4.5, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
 
         ctx.save();
-        ctx.translate(ap.x, ap.y);
+        ctx.translate(apX, ap.y);
         ctx.globalAlpha = onCd ? 0.42 : 1;
 
         const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, apR * 1.9);
@@ -6381,6 +6713,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Switches, Trigger Plates, Hold Plates & Seal Pylons (oriented along mount surface)
       for (const sw of chapter.switches) {
+        if (isInsideFoldPocket(sw.x)) continue;
         const active =
           sw.kind === 'hold_plate'
             ? Boolean(holdPlateDepressed.get(sw.id))
@@ -6388,7 +6721,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         const swQuad = mountToQuad(sw.mount, 0);
         const swRot = getGravityBasis(swQuad).angleRad;
         ctx.save();
-        ctx.translate(sw.x, sw.y);
+        ctx.translate(foldedX(sw.x), sw.y);
         ctx.rotate(swRot);
 
         if (sw.kind === 'trigger_plate' || sw.kind === 'hold_plate') {
@@ -6458,6 +6791,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       const hazardTimeScale =
         timeDilationRemaining > 0 ? TIME_DILATION_SLOW_FACTOR : 1;
       for (const h of chapter.hazards) {
+        if (isInsideFoldPocket(h.x, h.x + h.w)) continue;
+        const hx = foldedX(h.x);
         if (h.kind === 'pulse_barrier') {
           const cycle = Math.max(0.5, h.cycleDuration ?? 2.5);
           const activeDur = Math.max(0.2, h.activeDuration ?? 1.0);
@@ -6474,29 +6809,29 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             const echoBlocksBeam =
               Boolean(echoClone) &&
               Math.abs(echoClone!.y - cy) < DOT_RADIUS + h.h * 0.5 + 10 &&
-              echoClone!.x + DOT_RADIUS > h.x &&
-              echoClone!.x - DOT_RADIUS < h.x + h.w;
+              echoClone!.x + DOT_RADIUS > hx &&
+              echoClone!.x - DOT_RADIUS < hx + h.w;
             const effectiveRightX = echoBlocksBeam
-              ? Math.max(h.x + 8, echoClone!.x - DOT_RADIUS - 10)
-              : h.x + h.w;
-            const beamDrawW = Math.max(0, effectiveRightX - (h.x + 6));
+              ? Math.max(hx + 8, echoClone!.x - DOT_RADIUS - 10)
+              : hx + h.w;
+            const beamDrawW = Math.max(0, effectiveRightX - (hx + 6));
 
             ctx.fillStyle = isActive
               ? '#FB7185'
               : isWarning
                 ? '#FBBF24'
                 : '#475569';
-            ctx.fillRect(h.x, cy - 7, 6, 14);
-            ctx.fillRect(h.x + h.w - 6, cy - 7, 6, 14);
+            ctx.fillRect(hx, cy - 7, 6, 14);
+            ctx.fillRect(hx + h.w - 6, cy - 7, 6, 14);
 
             if (isActive) {
               ctx.save();
               ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
-              ctx.fillRect(h.x + 6, h.y - 4, beamDrawW, h.h + 8);
+              ctx.fillRect(hx + 6, h.y - 4, beamDrawW, h.h + 8);
               ctx.fillStyle = '#FB7185';
-              ctx.fillRect(h.x + 6, cy - 3, beamDrawW, 6);
+              ctx.fillRect(hx + 6, cy - 3, beamDrawW, 6);
               ctx.fillStyle = '#FFF1F2';
-              ctx.fillRect(h.x + 6, cy - 1.2, beamDrawW, 2.4);
+              ctx.fillRect(hx + 6, cy - 1.2, beamDrawW, 2.4);
               if (echoBlocksBeam) {
                 ctx.fillStyle = '#67E8F9';
                 ctx.beginPath();
@@ -6507,7 +6842,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 ctx.lineWidth = 1.4;
                 ctx.beginPath();
                 ctx.moveTo(effectiveRightX, cy);
-                ctx.lineTo(h.x + h.w - 6, cy);
+                ctx.lineTo(hx + h.w - 6, cy);
                 ctx.stroke();
               }
               ctx.restore();
@@ -6519,15 +6854,15 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                 : 'rgba(148, 163, 184, 0.28)';
               ctx.lineWidth = isWarning ? 2.4 : 1.4;
               ctx.beginPath();
-              ctx.moveTo(h.x + 6, cy);
-              ctx.lineTo(h.x + h.w - 6, cy);
+              ctx.moveTo(hx + 6, cy);
+              ctx.lineTo(hx + h.w - 6, cy);
               ctx.stroke();
               ctx.restore();
             }
             continue;
           }
 
-          const cx = h.x + h.w * 0.5;
+          const cx = hx + h.w * 0.5;
           const echoBlocksBeam =
             Boolean(echoClone) &&
             Math.abs(echoClone!.x - cx) < DOT_RADIUS + h.w * 0.5 + 10 &&
@@ -6550,7 +6885,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           if (isActive) {
             ctx.save();
             ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
-            ctx.fillRect(h.x - 4, h.y + 6, h.w + 8, beamDrawH);
+            ctx.fillRect(hx - 4, h.y + 6, h.w + 8, beamDrawH);
             ctx.fillStyle = '#FB7185';
             ctx.fillRect(cx - 3, h.y + 6, 6, beamDrawH);
             ctx.fillStyle = '#FFF1F2';
@@ -6587,7 +6922,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         }
 
         if (h.kind === 'saw_orb') {
-          const sx0 = h.x + h.w * 0.5;
+          const sx0 = hx + h.w * 0.5;
           const sy0 = h.y + h.h * 0.5;
           const sx1 = sx0 + (h.moveX ?? 0);
           const sy1 = sy0 + (h.moveY ?? 0);
@@ -6645,7 +6980,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           const floatY = prefersReducedMotion
             ? 0
             : Math.sin(simTime * 3.1 + (h.phaseOffset ?? 0)) * 5;
-          const wx = h.x + h.w * 0.5;
+          const wx = hx + h.w * 0.5;
           const wy = h.y + h.h * 0.5 + floatY;
           const warpR = h.radius ?? 16;
           const readyAt = inkWarpCooldown.get(h.id) ?? 0;
@@ -6709,13 +7044,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           for (let i = 0; i < count; i++) {
             const sy = h.y + i * step;
             if (spikeDir === 'right') {
-              ctx.moveTo(h.x, sy);
-              ctx.lineTo(h.x + h.w, sy + step * 0.5);
-              ctx.lineTo(h.x, sy + step);
+              ctx.moveTo(hx, sy);
+              ctx.lineTo(hx + h.w, sy + step * 0.5);
+              ctx.lineTo(hx, sy + step);
             } else {
-              ctx.moveTo(h.x + h.w, sy);
-              ctx.lineTo(h.x, sy + step * 0.5);
-              ctx.lineTo(h.x + h.w, sy + step);
+              ctx.moveTo(hx + h.w, sy);
+              ctx.lineTo(hx, sy + step * 0.5);
+              ctx.lineTo(hx + h.w, sy + step);
             }
           }
         } else {
@@ -6723,7 +7058,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           const step = h.w / count;
           const down = spikeDir === 'down';
           for (let i = 0; i < count; i++) {
-            const sx = h.x + i * step;
+            const sx = hx + i * step;
             if (down) {
               ctx.moveTo(sx, h.y);
               ctx.lineTo(sx + step * 0.5, h.y + h.h);
@@ -6748,7 +7083,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         const bossHp = Math.max(0, Math.min(boss.maxHp, sealsLeft));
         if (bossHp > 0) {
           const hoverY = prefersReducedMotion ? 0 : Math.sin(simTime * 2.1) * 7;
-          const bx = boss.x;
+          const bx = foldedX(boss.x);
           const by = boss.y + hoverY;
           const r = boss.radius;
           const hurt = simTime < bossHitFlashUntil;
@@ -6839,6 +7174,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Patrolling Ink-Blobs
       for (const blob of inkBlobs) {
+        if (isInsideFoldPocket(blob.def.minX, blob.def.maxX)) continue;
+        const shiftX = getFoldOffsetX(blob.def.minX);
+        ctx.save();
+        if (Math.abs(shiftX) > 0.01) ctx.translate(shiftX, 0);
         blob.render(
           ctx,
           simTime,
@@ -6846,15 +7185,17 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           difficultyRef.current,
           timeDilationRemaining > 0,
         );
+        ctx.restore();
       }
 
       // Draw Checkpoints (oriented cleanly along mount surface)
       for (const cp of chapter.checkpoints) {
+        if (isInsideFoldPocket(cp.x)) continue;
         const active = activeCheckpointId === cp.id;
         const cpQuad = mountToQuad(cp.mount, 0);
         const cpRot = getGravityBasis(cpQuad).angleRad;
         ctx.save();
-        ctx.translate(cp.x, cp.y);
+        ctx.translate(foldedX(cp.x), cp.y);
         ctx.rotate(cpRot);
 
         if (active) {
@@ -6891,25 +7232,29 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Lore Beacons
       for (const lb of chapter.loreBeacons) {
+        if (isInsideFoldPocket(lb.x)) continue;
+        const lbX = foldedX(lb.x);
         const hover = Math.sin(simTime * 2.5) * 3;
         ctx.strokeStyle = chapter.theme.inkSecondary;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(lb.x, lb.y);
-        ctx.lineTo(lb.x, lb.y - 34);
+        ctx.moveTo(lbX, lb.y);
+        ctx.lineTo(lbX, lb.y - 34);
         ctx.stroke();
 
         ctx.fillStyle = chapter.theme.accent;
         ctx.beginPath();
-        ctx.arc(lb.x, lb.y - 42 + hover, 5, 0, Math.PI * 2);
+        ctx.arc(lbX, lb.y - 42 + hover, 5, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // Draw NPCs
       for (const npc of chapter.npcs) {
+        if (isInsideFoldPocket(npc.x)) continue;
+        const npcX = foldedX(npc.x);
         const bob = Math.sin(simTime * 2.2 + npc.x) * 2.5;
         ctx.save();
-        ctx.translate(npc.x, npc.y - 16 + bob);
+        ctx.translate(npcX, npc.y - 16 + bob);
 
         if (npc.shape === 'line') {
           ctx.fillStyle = npc.color;
@@ -6951,6 +7296,8 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Power-Ups (Velocity Surge, Aegis Ward, Lumen Magnet, Radiant Flare, Feather Drift, Shield, Time Dilation, Void Blink)
       for (const pu of chapter.powerUps) {
+        if (isInsideFoldPocket(pu.x)) continue;
+        const puX = foldedX(pu.x);
         const cd = powerUpCooldown.get(pu.id) || 0;
         if (simTime < cd) continue;
         const bob = Math.sin(simTime * 3.4 + pu.x * 0.02) * 4;
@@ -6975,7 +7322,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                         : 'rgba(167, 139, 250, 0.22)';
 
         ctx.save();
-        ctx.translate(pu.x, py);
+        ctx.translate(puX, py);
         ctx.fillStyle = fillTint;
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
@@ -7055,11 +7402,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       // Draw Air-Jump Prism Crystals
       for (const jc of chapter.jumpCrystals) {
+        if (isInsideFoldPocket(jc.x)) continue;
+        const jcX = foldedX(jc.x);
         const st = crystalMap.get(jc.id)!;
         const ready = simTime >= st.cooldownUntil;
         const bob = Math.sin(simTime * 3.2 + jc.x * 0.01) * 4;
         ctx.save();
-        ctx.translate(jc.x, jc.y + bob);
+        ctx.translate(jcX, jc.y + bob);
         ctx.rotate(simTime * 1.4);
         ctx.fillStyle = ready
           ? 'rgba(56, 189, 248, 0.28)'
@@ -7082,9 +7431,10 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         if (activeReplay ? replayCollectedSet.has(col.id) : collectedRef.current[col.id]) {
           continue;
         }
+        if (isInsideFoldPocket(col.x)) continue;
         const pulled = collectibleOffsets.get(col.id);
-        const colX = pulled ? pulled.x : col.x;
-        const colBaseY = pulled ? pulled.y : col.y;
+        const colX = foldedX(col.x) + (pulled?.dx ?? 0);
+        const colBaseY = col.y + (pulled?.dy ?? 0);
         const bob = Math.sin(simTime * 2.8 + colX * 0.02) * 4;
         const cy = colBaseY + bob;
 
@@ -7146,6 +7496,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       }
 
       // Draw Portal
+      const portalRenderX = foldedX(chapter.portal.x);
       const lockedSealsTotal = chapter.portalLockedBySeals
         ? sealPylonSwitches.length
         : 0;
@@ -7154,7 +7505,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         : 0;
       renderStagePortal({
         ctx,
-        portalX: chapter.portal.x,
+        portalX: portalRenderX,
         portalY: chapter.portal.y,
         dotX: player.x,
         dotY: player.y,
@@ -7595,6 +7946,50 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         ctx.globalAlpha = 1;
       }
 
+      // Draw Translucent Ghost Dot (Speedrun / Global Record Racing)
+      const activeGhost = ghostReplayRef.current;
+      if (
+        !activeReplay &&
+        showGhostRef.current &&
+        activeGhost &&
+        player.deadTimer <= 0
+      ) {
+        const gf = sampleReplayFrame(activeGhost.frames, replayElapsedMs);
+        if (gf) {
+          const ghostX = foldedX(unfoldX(gf.x, 0));
+          ctx.save();
+          ctx.translate(ghostX, gf.y);
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.65)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(0, 0, DOT_RADIUS + 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.scale(gf.squashX, gf.squashY);
+          ctx.fillStyle = 'rgba(103, 232, 249, 0.34)';
+          ctx.beginPath();
+          ctx.arc(0, 0, DOT_RADIUS, 0, Math.PI * 2);
+          ctx.fill();
+
+          const gLook = gf.facing * 2.5;
+          ctx.fillStyle = 'rgba(236, 254, 255, 0.72)';
+          ctx.beginPath();
+          ctx.arc(gLook - 3, -1, 1.6, 0, Math.PI * 2);
+          ctx.arc(gLook + 3, -1, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.save();
+          ctx.font = '600 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(165, 243, 252, 0.78)';
+          ctx.fillText('GHOST', ghostX, gf.y - DOT_RADIUS - 9);
+          ctx.restore();
+        }
+      }
+
       // Draw Dot
       if (player.deadTimer <= 0 && portalCaptureRatio < 0.94) {
         const sovereignActive = isAscendedSovereignSkin(
@@ -7612,74 +8007,41 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
         // Sovereign Twin 4D Hyper-Ring Crown Halo (all Acts for Sovereign skins, or Act IV+ climax)
         if (sovereignActive || chapter.act >= 4) {
-          const spin = prefersReducedMotion ? 0.35 : simTime * 1.15;
           const ringAColor =
             sovereignActive && auraPal
               ? (dotSkin?.trailRimColor ?? auraPal.particleColors[1])
               : chapter.act === 5
-                ? 'rgba(251, 113, 133, 0.78)'
+                ? 'rgba(251, 113, 133, 0.88)'
                 : chapter.act === 6
-                  ? 'rgba(52, 211, 153, 0.80)'
-                  : 'rgba(103, 232, 249, 0.76)';
+                  ? 'rgba(52, 211, 153, 0.90)'
+                  : 'rgba(103, 232, 249, 0.86)';
           const ringBColor =
             sovereignActive && auraPal
               ? auraPal.particleColors[0]
-              : 'rgba(253, 224, 71, 0.82)';
+              : 'rgba(253, 224, 71, 0.92)';
           const sparkColor =
             sovereignActive && auraPal
               ? auraPal.particleColors[0]
               : '#FDE047';
 
-          ctx.save();
-          ctx.globalAlpha *= sovereignActive ? 0.88 : 0.78;
-          ctx.strokeStyle = ringAColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.ellipse(
-            0,
-            0,
-            DOT_RADIUS + 8.5,
-            DOT_RADIUS * 0.34,
+          const spin = prefersReducedMotion ? 0.35 : simTime * 1.15;
+          renderSovereignRings2D(ctx, {
+            x: 0,
+            y: 0,
             spin,
-            0,
-            Math.PI * 2,
-          );
-          ctx.stroke();
-
-          ctx.strokeStyle = ringBColor;
-          ctx.lineWidth = 1.35;
-          ctx.beginPath();
-          ctx.ellipse(
-            0,
-            0,
-            DOT_RADIUS + 6.5,
-            DOT_RADIUS * 0.3,
-            -spin * 1.35 + Math.PI * 0.25,
-            0,
-            Math.PI * 2,
-          );
-          ctx.stroke();
-
-          // Four orbiting Sovereign cardinal diamond sparks
-          ctx.fillStyle = sparkColor;
-          for (let k = 0; k < 4; k++) {
-            const ka = spin * 1.2 + (k * Math.PI) / 2;
-            const kx = Math.cos(ka) * (DOT_RADIUS + 9.2);
-            const ky = Math.sin(ka) * (DOT_RADIUS + 9.2);
-            ctx.save();
-            ctx.translate(kx, ky);
-            ctx.rotate(ka + Math.PI * 0.25);
-            const rSp = 2.2;
-            ctx.beginPath();
-            ctx.moveTo(0, -rSp);
-            ctx.lineTo(rSp * 0.6, 0);
-            ctx.lineTo(0, rSp);
-            ctx.lineTo(-rSp * 0.6, 0);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
-          ctx.restore();
+            outerRadiusX: DOT_RADIUS + 8.5,
+            outerRadiusY: DOT_RADIUS * 0.34,
+            innerRadiusX: DOT_RADIUS + 6.5,
+            innerRadiusY: DOT_RADIUS * 0.3,
+            sparkOrbitRadius: DOT_RADIUS + 9.2,
+            ringAColor,
+            ringBColor,
+            sparkColor,
+            outerWidth: 2.55,
+            innerWidth: 2.15,
+            sparkSize: 2.75,
+            alpha: sovereignActive ? 0.96 : 0.85,
+          });
         }
 
         // Active Aegis Ward Shield Ring
@@ -8038,12 +8400,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           if (activeReplay ? replayCollectedSet.has(lum.id) : collectedRef.current[lum.id]) {
             continue;
           }
-          punchLightPool(lum.x, lum.y, 76, 0.72);
+          if (isInsideFoldPocket(lum.x)) continue;
+          punchLightPool(foldedX(lum.x), lum.y, 76, 0.72);
         }
 
         // 3. Stage Portal beacon
         punchLightPool(
-          chapter.portal.x,
+          foldedX(chapter.portal.x),
           chapter.portal.y,
           chapter.portal.isGreatAperture ? 145 : 118,
           0.82,
@@ -8051,12 +8414,13 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
         // 4. Activated checkpoints & Air-Jump Prism Crystals
         for (const cp of chapter.checkpoints) {
-          if (cp.id === activeCheckpointId) {
-            punchLightPool(cp.x, cp.y - 16, 82, 0.58);
+          if (cp.id === activeCheckpointId && !isInsideFoldPocket(cp.x)) {
+            punchLightPool(foldedX(cp.x), cp.y - 16, 82, 0.58);
           }
         }
         for (const jc of chapter.jumpCrystals) {
-          punchLightPool(jc.x, jc.y, 56, 0.45);
+          if (isInsideFoldPocket(jc.x)) continue;
+          punchLightPool(foldedX(jc.x), jc.y, 56, 0.45);
         }
 
         fogCtx.restore();
@@ -8143,7 +8507,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
             ? 0.35
             : 0;
       distortion4DMix +=
-        (targetDistortion4D - distortion4DMix) * Math.min(1, dt * 4.5);
+        (targetDistortion4D - distortion4DMix) * Math.min(1, fxDt * 4.5);
 
       if (distortionCanvas && distortion4D?.active && distortion4DMix > 0.005) {
         const dotUvX = (player.x - camX + shakeX) / Math.max(1, viewW);
@@ -8160,7 +8524,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           ? 1 - (focusNpc.y - 16 - camY + shakeY) / Math.max(1, viewH)
           : 0.35;
         const realTimeSec = (now - distortionClockStart) / 1000;
-        const rendered = distortion4D.render({
+        const distortionArgs: Parameters<Distortion4DController['render']>[0] = {
           sceneCanvas: canvas,
           bgCanvas: shaderRendered ? shaderCanvas : null,
           timeSec: realTimeSec,
@@ -8171,9 +8535,12 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           strength: distortion4DMix,
           wAngle: realTimeSec * 0.45,
           reducedMotion: prefersReducedMotion,
-        });
+        };
+        lastDistortionRenderArgs = distortionArgs;
+        const rendered = distortion4D.render(distortionArgs);
         distortionCanvas.style.opacity = rendered ? '1' : '0';
       } else if (distortionCanvas) {
+        lastDistortionRenderArgs = null;
         distortionCanvas.style.opacity = '0';
       }
     };
@@ -8182,6 +8549,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      callbacksRef.current.onRegisterCapturePrep?.(null);
       if (completeTimeoutId !== null) {
         window.clearTimeout(completeTimeoutId);
       }
@@ -8231,7 +8599,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* Boss Arena Seals & HP Bar */}
-      {!isReplayMode && bossHud && (
+      {!isReplayMode && !photoMode && bossHud && (
         <div
           className={`pointer-events-none ${
             embedded ? 'absolute top-12' : 'fixed top-[3.75rem]'
@@ -8240,6 +8608,16 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-white truncate">
               {bossHud.name}
+              {bossRushModifier && bossRushModifier !== 'none' && (
+                <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-rose-300">
+                  ·{' '}
+                  {bossRushModifier === 'glass_ink'
+                    ? 'Glass Ink'
+                    : bossRushModifier === 'hyper_pace'
+                      ? 'Hyper Pace'
+                      : 'Folded Arena'}
+                </span>
+              )}
             </span>
             <span className="font-mono tabular-nums text-[11px] text-amber-300 shrink-0">
               {bossHud.hp > 0
@@ -8263,7 +8641,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* Animated Level Title Card */}
-      {!isReplayMode && (
+      {!isReplayMode && !photoMode && (
         <LevelTitleCard
           triggerKey={`${chapter.index}-${resetNonce}`}
           eyebrow={`${
@@ -8277,7 +8655,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                     ? 'Act IV'
                     : chapter.act === 5
                       ? 'Act V'
-                      : 'Act VI'
+                      : chapter.act === 6
+                        ? 'Act VI'
+                        : 'Act VII'
           } · ${
             chapter.stageKind === 'level'
               ? 'Level'
@@ -8287,7 +8667,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
                   ? 'Domain'
                   : chapter.stageKind === 'anomaly'
                     ? 'Anomaly'
-                    : 'Singularity'
+                    : chapter.stageKind === 'fold'
+                      ? 'Fold'
+                      : 'Singularity'
           } ${chapter.stageNumber} of ${chapter.stageTotal} · ${chapter.difficultyTier}`}
           title={chapter.title}
           description={chapter.atmosphere}
@@ -8298,7 +8680,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* NPC Proximity Talk Prompt (Desktop centered banner; Mobile uses the dedicated Talk thumb button) */}
-      {!isReplayMode && nearbyNpc && !activeDialogue && (
+      {!isReplayMode && !photoMode && nearbyNpc && !activeDialogue && (
         <div
           className={`hidden md:block ${
             embedded ? 'absolute bottom-14' : 'fixed bottom-24'
@@ -8315,7 +8697,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* Interactive NPC Dialogue Modal */}
-      {!isReplayMode && activeDialogue && (
+      {!isReplayMode && !photoMode && activeDialogue && (
         <div
           className={`${
             embedded
@@ -8357,7 +8739,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* Lore Beacon Story Caption */}
-      {!isReplayMode && activeLore && !activeDialogue && (
+      {!isReplayMode && !photoMode && activeLore && !activeDialogue && (
         <div
           className={`pointer-events-none ${
             embedded
@@ -8372,7 +8754,9 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
       )}
 
       {/* Gravity Compass HUD Readout (Active on Anomaly & Gravity-Shift Stages) */}
-      {(chapter.abilities.gravityRotate ||
+      {!isReplayMode &&
+        !photoMode &&
+        (chapter.abilities.gravityRotate ||
         chapter.abilities.gravityFlip ||
         chapter.anomalyGravityRotation ||
         (chapter.anomalyPortals?.length ?? 0) > 0) && (() => {
@@ -8448,8 +8832,81 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
         );
       })()}
 
+      {/* Speedrun & Ghost Pace Delta HUD */}
+      {!isReplayMode && !photoMode && ghostPaceHud && (
+        <div
+          aria-label="Speedrun and ghost pace"
+          className={`pointer-events-none ${
+            embedded
+              ? 'absolute top-12 right-3'
+              : 'fixed top-[max(4.15rem,calc(env(safe-area-inset-top)+3.5rem))] right-3 sm:right-5'
+          } z-20 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0D1321]/92 border border-white/15 text-slate-100 shadow-lg whitespace-nowrap font-mono tabular-nums text-[11px]`}
+          style={{
+            marginTop:
+              chapter.abilities.gravityRotate ||
+              chapter.abilities.gravityFlip ||
+              chapter.anomalyGravityRotation ||
+              (chapter.anomalyPortals?.length ?? 0) > 0
+                ? '2.35rem'
+                : undefined,
+          }}
+        >
+          <span className="text-slate-300">
+            {(ghostPaceHud.elapsedMs / 1000).toFixed(2)}s
+          </span>
+          {ghostPaceHud.deltaMs !== null && (
+            <span
+              className={`font-semibold ${
+                ghostPaceHud.deltaMs <= 0 ? 'text-emerald-300' : 'text-rose-300'
+              }`}
+            >
+              {ghostPaceHud.deltaMs <= 0
+                ? `${(ghostPaceHud.deltaMs / 1000).toFixed(2)}s`
+                : `+${(ghostPaceHud.deltaMs / 1000).toFixed(2)}s`}
+            </span>
+          )}
+          {ghostPaceHud.ghostLabel && (
+            <span className="hidden sm:inline text-[10px] text-cyan-300/85">
+              vs {ghostPaceHud.ghostLabel}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Interactive Canvas Fold Toggle Button (Act VII / Folded Arena) */}
+      {!isReplayMode &&
+        !photoMode &&
+        !activeDialogue &&
+        (chapter.abilities.canvasFold || (chapter.foldCreases?.length ?? 0) > 0 || bossRushModifier === 'folded_arena') && (
+          <div
+            className={`${
+              embedded
+                ? 'absolute bottom-14 right-4'
+                : 'fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] right-4 md:bottom-14 md:right-6'
+            } z-20`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.unlock();
+                touchInputRef.current.foldJustPressed = true;
+              }}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold shadow-xl active:scale-95 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                canvasFoldedHud
+                  ? 'bg-violet-500 text-white border-violet-200'
+                  : 'bg-[#0D1321]/92 hover:bg-[#162036] text-violet-200 border-violet-400/45'
+              }`}
+            >
+              <span>{canvasFoldedHud ? 'Unfold Canvas' : 'Fold Canvas'}</span>
+              <span className="hidden sm:inline font-mono text-[10px] opacity-80">
+                [{!chapter.abilities.echoClone ? 'C/V' : 'V/G'}]
+              </span>
+            </button>
+          </div>
+        )}
+
       {/* Bottom Controls Legend (Desktop) */}
-      {!isReplayMode && (
+      {!isReplayMode && !photoMode && (
         <div
           className={`pointer-events-none ${
             embedded ? 'absolute bottom-3' : 'fixed bottom-4'
@@ -8498,6 +8955,14 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
               </span>
             </>
           )}
+          {(chapter.abilities.canvasFold || (chapter.foldCreases?.length ?? 0) > 0 || bossRushModifier === 'folded_arena') && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-violet-300 font-medium">
+                Fold: {!chapter.abilities.echoClone ? 'C / V' : 'V / G'} ({canvasFoldedHud ? 'Folded' : 'Flat'})
+              </span>
+            </>
+          )}
           {(chapter.abilities.gravityRotate ||
             chapter.abilities.gravityFlip ||
             gravityQuadHud !== 0) && (
@@ -8542,6 +9007,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       {/* Power-Up Satchel Quick-Use Bar (Shown when player owns shop charges) */}
       {!isReplayMode &&
+        !photoMode &&
         SHOP_POWERUPS.some(
           (pu) => getPowerUpInventoryCount(powerUpInventory, pu.id) > 0,
         ) && (
@@ -8593,6 +9059,7 @@ export const Canvas2DGame: React.FC<Canvas2DGameProps> = ({
 
       {/* Customizable On-Screen Control Icons */}
       {!isReplayMode &&
+        !photoMode &&
         !activeDialogue &&
         effectiveControlProfile.visibilityMode !== 'hidden' && (
           <div

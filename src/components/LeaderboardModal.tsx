@@ -1,4 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  fetchGlobalLeaderboard,
+  type GlobalLeaderboardEntry,
+} from '../game/communityClient';
 import { useTranslation } from '../game/i18n';
 import { formatRunTime } from '../game/leaderboard';
 import {
@@ -8,9 +12,11 @@ import {
   ACT4_CHAPTERS,
   ACT5_CHAPTERS,
   ACT6_CHAPTERS,
+  ACT7_CHAPTERS,
   CHAPTERS,
   formatStageShortLabel,
 } from '../game/levels';
+import type { ChapterReplayData } from '../game/replay';
 import {
   MAX_STAGE_INDEX,
   SANCTUARY_STAGE_INDEX,
@@ -25,15 +31,26 @@ interface LeaderboardModalProps {
   highlightEntryId?: string | null;
   availableReplayIds?: Set<string>;
   onWatchReplay?: (chapterIndex: number, entry: ChapterLeaderboardEntry) => void;
+  onRaceGhost?: (chapterIndex: number, replay: ChapterReplayData) => void;
+  onRaceLocalEntry?: (chapterIndex: number, entry: ChapterLeaderboardEntry) => void;
   onSelectChapter: (index: number) => void;
   onClearChapter: (index: number) => void;
   onClose: () => void;
 }
 
-type ActFilter = 'act1' | 'sanctuary' | 'act2' | 'act3' | 'act4' | 'act5' | 'act6';
+type ActFilter =
+  | 'act1'
+  | 'sanctuary'
+  | 'act2'
+  | 'act3'
+  | 'act4'
+  | 'act5'
+  | 'act6'
+  | 'act7';
 
 function getActForIndex(idx: number): ActFilter {
   if (idx === SANCTUARY_STAGE_INDEX) return 'sanctuary';
+  if (idx >= 97) return 'act7';
   if (idx >= 85) return 'act6';
   if (idx >= 73) return 'act5';
   if (idx >= 48) return 'act4';
@@ -49,6 +66,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   highlightEntryId = null,
   availableReplayIds,
   onWatchReplay,
+  onRaceGhost,
+  onRaceLocalEntry,
   onSelectChapter,
   onClearChapter,
   onClose,
@@ -59,7 +78,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [actFilter, setActFilter] = useState<ActFilter>(() =>
     getActForIndex(clampedInitial),
   );
+  const [scope, setScope] = useState<'local' | 'global'>('local');
+  const [globalEntries, setGlobalEntries] = useState<GlobalLeaderboardEntry[]>([]);
+  const [globalLoading, setGlobalLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (scope !== 'global') return;
+    let cancelled = false;
+    setGlobalLoading(true);
+    fetchGlobalLeaderboard(`stage_${selectedIdx}`)
+      .then((rows) => {
+        if (!cancelled) {
+          setGlobalEntries(rows);
+          setGlobalLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGlobalLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, selectedIdx]);
 
   const stageList = useMemo(() => {
     if (actFilter === 'act1') return ACT1_CHAPTERS;
@@ -68,6 +109,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     if (actFilter === 'act4') return ACT4_CHAPTERS;
     if (actFilter === 'act5') return ACT5_CHAPTERS;
     if (actFilter === 'act6') return ACT6_CHAPTERS;
+    if (actFilter === 'act7') return ACT7_CHAPTERS;
     return [];
   }, [actFilter]);
 
@@ -120,15 +162,17 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       setSelectedIdx(48);
     } else if (nextAct === 'act5') {
       setSelectedIdx(73);
-    } else {
+    } else if (nextAct === 'act6') {
       setSelectedIdx(85);
+    } else {
+      setSelectedIdx(97);
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/75 p-3 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 shadow-2xl my-auto">
-        <div className="flex items-start justify-between gap-4">
+      <div className="w-full max-w-3xl rounded-2xl bg-[#0D1321] border border-white/15 p-4 sm:p-6 shadow-2xl my-auto">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-amber-300/80">
               {t.leaderboard.speedrunRecords}
@@ -137,13 +181,39 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               {t.leaderboard.stageLeaderboard}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {t.common.close}
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex p-1 rounded-xl bg-white/5 border border-white/10">
+              <button
+                type="button"
+                onClick={() => setScope('local')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  scope === 'local'
+                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.leaderboard.localTab}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('global')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  scope === 'global'
+                    ? 'bg-cyan-400 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.leaderboard.globalTab}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-slate-300 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {t.common.close}
+            </button>
+          </div>
         </div>
 
         {/* Act Filter Tabs */}
@@ -161,6 +231,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               { id: 'act4', label: `${t.chaptersOverlay.sagaActs.act_4.actNumber} · 25 ${t.chaptersOverlay.sagaActs.act_4.unitLabel}` },
               { id: 'act5', label: `${t.chaptersOverlay.sagaActs.act_5.actNumber} · 12 ${t.chaptersOverlay.sagaActs.act_5.unitLabel}` },
               { id: 'act6', label: `${t.chaptersOverlay.sagaActs.act_6.actNumber} · 12 ${t.chaptersOverlay.sagaActs.act_6.unitLabel}` },
+              { id: 'act7', label: `${t.chaptersOverlay.sagaActs.act_7.actNumber} · 8 ${t.chaptersOverlay.sagaActs.act_7.unitLabel}` },
             ] as const
           ).map((tab) => {
             const active = actFilter === tab.id;
@@ -198,7 +269,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       ? 'D'
                       : ch.stageKind === 'anomaly'
                         ? 'A'
-                        : 'S';
+                        : ch.stageKind === 'singularity'
+                          ? 'S'
+                          : 'F';
               return (
                 <button
                   key={ch.index}
@@ -232,7 +305,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <p className="text-xs text-slate-400 mt-0.5">{activeSubtitle}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {selectedIdx !== SANCTUARY_STAGE_INDEX &&
+            {scope === 'local' &&
+              selectedIdx !== SANCTUARY_STAGE_INDEX &&
               entries[0] &&
               availableReplayIds?.has(entries[0].id) &&
               onWatchReplay && (
@@ -261,9 +335,87 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
-        {/* Top 5 Table */}
+        {/* Table Body */}
         <div className="mt-4">
-          {entries.length === 0 ? (
+          {scope === 'global' ? (
+            globalLoading ? (
+              <div className="py-10 text-center border border-dashed border-white/10 rounded-xl text-xs text-slate-400">
+                Loading global records…
+              </div>
+            ) : globalEntries.length === 0 ? (
+              <div className="py-10 text-center border border-dashed border-white/10 rounded-xl">
+                <p className="text-sm text-slate-300">
+                  No global server times recorded for this stage yet.
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Complete the stage to upload your time and Ghost Dot run!
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="text-xs text-slate-400 border-b border-white/10">
+                      <th className="py-2 pr-3 font-medium">{t.leaderboard.rank}</th>
+                      <th className="py-2 px-3 font-medium">Traveler</th>
+                      <th className="py-2 px-3 font-medium">{t.leaderboard.time}</th>
+                      <th className="py-2 px-3 font-medium">{t.leaderboard.falls}</th>
+                      <th className="py-2 px-3 font-medium">{t.leaderboard.tokens}</th>
+                      <th className="py-2 pl-3 font-medium text-right">Ghost</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06] text-sm">
+                    {globalEntries.map((entry, idx) => {
+                      const isTop = idx === 0;
+                      return (
+                        <tr key={entry.id} className={isTop ? 'bg-white/[0.03]' : ''}>
+                          <td
+                            className={`py-2.5 pr-3 font-mono tabular-nums font-semibold ${
+                              isTop ? 'text-cyan-300' : 'text-slate-300'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3 text-white font-medium">
+                            {entry.playerName}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 font-mono tabular-nums font-semibold ${
+                              isTop ? 'text-cyan-300' : 'text-white'
+                            }`}
+                          >
+                            {formatRunTime(entry.durationMs / 1000)}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-300">
+                            {entry.deaths}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-300">
+                            {entry.score}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                            {selectedIdx !== SANCTUARY_STAGE_INDEX &&
+                            entry.replay &&
+                            onRaceGhost &&
+                            isUnlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => onRaceGhost(selectedIdx, entry.replay!)}
+                                className="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
+                              >
+                                {t.leaderboard.raceGhost}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-600">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : entries.length === 0 ? (
             <div className="py-10 text-center border border-dashed border-white/10 rounded-xl">
               <p className="text-sm text-slate-300">
                 {t.leaderboard.noTimesYet}
@@ -291,8 +443,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     const isHighlighted = highlightEntryId === entry.id;
                     const hasReplay =
                       selectedIdx !== SANCTUARY_STAGE_INDEX &&
-                      Boolean(availableReplayIds?.has(entry.id)) &&
-                      Boolean(onWatchReplay);
+                      Boolean(availableReplayIds?.has(entry.id));
                     return (
                       <tr
                         key={entry.id}
@@ -332,8 +483,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         <td className="py-2.5 px-3 text-right text-xs text-slate-400 whitespace-nowrap">
                           {formatDate(entry.recordedAt)}
                         </td>
-                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                          {hasReplay && onWatchReplay ? (
+                        <td className="py-2.5 pl-3 text-right whitespace-nowrap space-x-1.5">
+                          {hasReplay && onWatchReplay && (
                             <button
                               type="button"
                               onClick={() => onWatchReplay(selectedIdx, entry)}
@@ -341,9 +492,17 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             >
                               {t.leaderboard.watch}
                             </button>
-                          ) : (
-                            <span className="text-xs text-slate-600">—</span>
                           )}
+                          {hasReplay && onRaceLocalEntry && isUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => onRaceLocalEntry(selectedIdx, entry)}
+                              className="px-2.5 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-medium text-cyan-200 transition-colors cursor-pointer"
+                            >
+                              {t.leaderboard.raceGhost}
+                            </button>
+                          )}
+                          {!hasReplay && <span className="text-xs text-slate-600">—</span>}
                         </td>
                       </tr>
                     );
@@ -357,9 +516,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         {/* Footer Actions */}
         <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between gap-4">
           <span className="text-xs text-slate-400">
-            {t.leaderboard.footerNote}
+            {scope === 'global'
+              ? 'Top 10 global clears per stage with live Ghost Dot recordings'
+              : t.leaderboard.footerNote}
           </span>
-          {entries.length > 0 &&
+          {scope === 'local' &&
+            entries.length > 0 &&
             (confirmClear ? (
               <div className="flex items-center gap-2">
                 <button

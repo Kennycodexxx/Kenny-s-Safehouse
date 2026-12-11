@@ -2,6 +2,7 @@ import {
   buildAct5AnomalyStage,
   buildAct6SingularityStage,
 } from './act56Builders.ts';
+import { buildAct7FoldStage } from './act7Builders.ts';
 import {
   buildStageFromSpec,
   type SegmentKind,
@@ -932,6 +933,10 @@ const act6Chapters: ChapterDef[] = Array.from({ length: 12 }, (_, i) =>
   buildAct6SingularityStage(i + 1),
 );
 
+const act7Chapters: ChapterDef[] = Array.from({ length: 8 }, (_, i) =>
+  buildAct7FoldStage(i + 1),
+);
+
 export const CHAPTERS: ChapterDef[] = [
   ...act1Specs.map(buildStageFromSpec),
   ...act2Specs.map(buildStageFromSpec),
@@ -939,6 +944,7 @@ export const CHAPTERS: ChapterDef[] = [
   ...act4Specs.map(buildStageFromSpec),
   ...act5Chapters,
   ...act6Chapters,
+  ...act7Chapters,
 ];
 
 export const ACT1_CHAPTERS = CHAPTERS.filter((c) => c.act === 1);
@@ -947,6 +953,7 @@ export const ACT3_CHAPTERS = CHAPTERS.filter((c) => c.act === 3);
 export const ACT4_CHAPTERS = CHAPTERS.filter((c) => c.act === 4);
 export const ACT5_CHAPTERS = CHAPTERS.filter((c) => c.act === 5);
 export const ACT6_CHAPTERS = CHAPTERS.filter((c) => c.act === 6);
+export const ACT7_CHAPTERS = CHAPTERS.filter((c) => c.act === 7);
 
 export const TOTAL_LUMENS = CHAPTERS.reduce(
   (sum, ch) => sum + ch.collectibles.filter((c) => c.kind === 'lumen').length,
@@ -965,7 +972,9 @@ export function formatStageShortLabel(ch: ChapterDef): string {
             ? 'Act IV'
             : ch.act === 5
               ? 'Act V'
-              : 'Act VI';
+              : ch.act === 6
+                ? 'Act VI'
+                : 'Act VII';
   const unit =
     ch.stageKind === 'level'
       ? 'Level'
@@ -975,6 +984,8 @@ export function formatStageShortLabel(ch: ChapterDef): string {
           ? 'Domain'
           : ch.stageKind === 'anomaly'
             ? 'Anomaly'
-            : 'Singularity';
+            : ch.stageKind === 'singularity'
+              ? 'Singularity'
+              : 'Fold';
   return `${actName} · ${unit} ${ch.stageNumber}/${ch.stageTotal}`;
 }

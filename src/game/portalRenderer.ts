@@ -7,7 +7,7 @@ export interface PortalRenderParams {
   dotX: number;
   dotY: number;
   simTime: number;
-  act: 1 | 2 | 3 | 4 | 5 | 6;
+  act: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   isGreatAperture: boolean;
   theme: ChapterTheme;
   proximity: number;
@@ -216,6 +216,7 @@ function renderAdvancedSovereignPortal({
   const isAct4 = act === 4;
   const isAct5 = act === 5;
   const isAct6 = act === 6;
+  const isAct7 = act === 7;
   const isHigherOrder = act >= 4;
   const isLocked = lockedSealsRemaining > 0;
   const animTime = prefersReducedMotion ? 0 : Math.max(0, simTime);
@@ -237,33 +238,39 @@ function renderAdvancedSovereignPortal({
   // Curated chromatic architecture per Sovereign Act
   const primaryColor = isGreatAperture
     ? '#FDE68A'
-    : isAct6
-      ? '#C084FC'
-      : isAct5
-        ? '#F43F5E'
-        : isAct4
-          ? '#67E8F9'
-          : '#FBBF24';
+    : isAct7
+      ? '#38BDF8'
+      : isAct6
+        ? '#C084FC'
+        : isAct5
+          ? '#F43F5E'
+          : isAct4
+            ? '#67E8F9'
+            : '#FBBF24';
   const secondaryColor = isGreatAperture
     ? '#F59E0B'
-    : isAct6
-      ? '#22D3EE'
-      : isAct5
-        ? '#0F172A'
-        : isAct4
-          ? '#34D399'
-          : '#C084FC';
+    : isAct7
+      ? '#F59E0B'
+      : isAct6
+        ? '#22D3EE'
+        : isAct5
+          ? '#0F172A'
+          : isAct4
+            ? '#34D399'
+            : '#C084FC';
   const tertiaryColor = isGreatAperture
     ? '#E879F9'
-    : isAct6
-      ? '#FDE047'
-      : isAct5
-        ? '#FB7185'
-        : isAct4
-          ? '#E879F9'
-          : '#38BDF8';
-  const crownGold = isAct6 ? '#FDE047' : isAct5 ? '#FDA4AF' : isAct4 ? '#FDE047' : '#FEF08A';
-  const coreVoid = isAct5 ? '#0F172A' : isAct4 || isAct6 ? '#030712' : '#05030D';
+    : isAct7
+      ? '#34D399'
+      : isAct6
+        ? '#FDE047'
+        : isAct5
+          ? '#FB7185'
+          : isAct4
+            ? '#E879F9'
+            : '#38BDF8';
+  const crownGold = isAct7 ? '#FBBF24' : isAct6 ? '#FDE047' : isAct5 ? '#FDA4AF' : isAct4 ? '#FDE047' : '#FEF08A';
+  const coreVoid = isAct5 ? '#0F172A' : isAct4 || isAct6 || isAct7 ? '#030712' : '#05030D';
 
   // 1. Resonant Plaza Ground Pool + Concentric Harmonic Floor Ripples
   ctx.save();
@@ -279,25 +286,29 @@ function renderAdvancedSovereignPortal({
   );
   floorGrad.addColorStop(
     0,
-    isAct6
-      ? 'rgba(192, 132, 252, 0.48)'
-      : isAct5
-        ? 'rgba(244, 63, 94, 0.4)'
-        : isAct4
-          ? 'rgba(103, 232, 249, 0.46)'
-          : isGreatAperture
-            ? 'rgba(251, 191, 36, 0.48)'
-            : 'rgba(192, 132, 252, 0.42)',
+    isAct7
+      ? 'rgba(56, 189, 248, 0.48)'
+      : isAct6
+        ? 'rgba(192, 132, 252, 0.48)'
+        : isAct5
+          ? 'rgba(244, 63, 94, 0.4)'
+          : isAct4
+            ? 'rgba(103, 232, 249, 0.46)'
+            : isGreatAperture
+              ? 'rgba(251, 191, 36, 0.48)'
+              : 'rgba(192, 132, 252, 0.42)',
   );
   floorGrad.addColorStop(
     0.55,
-    isAct6
-      ? 'rgba(34, 211, 238, 0.18)'
-      : isAct5
-        ? 'rgba(15, 23, 42, 0.18)'
-        : isAct4
-          ? 'rgba(52, 211, 153, 0.16)'
-          : 'rgba(245, 158, 11, 0.16)',
+    isAct7
+      ? 'rgba(245, 158, 11, 0.18)'
+      : isAct6
+        ? 'rgba(34, 211, 238, 0.18)'
+        : isAct5
+          ? 'rgba(15, 23, 42, 0.18)'
+          : isAct4
+            ? 'rgba(52, 211, 153, 0.16)'
+            : 'rgba(245, 158, 11, 0.16)',
   );
   floorGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.globalAlpha = 0.55 + energy * 0.3;

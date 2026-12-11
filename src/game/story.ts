@@ -86,7 +86,7 @@ export interface SagaActInfo {
   actNumber: string;
   title: string;
   levelCount: number;
-  unitLabel: 'Levels' | 'Trials' | 'Domains' | 'Anomalies' | 'Singularities';
+  unitLabel: 'Levels' | 'Trials' | 'Domains' | 'Anomalies' | 'Singularities' | 'Folds';
   summary: string;
   milestone: string;
 }
@@ -151,6 +151,16 @@ export const SAGA_ACTS: SagaActInfo[] = [
     summary:
       'Transforming Erasure into pure Revision, Dot weaves all five axes across vertical spires, chromatic Ink-Streams, and Chrono gauntlets to face the Omega Continuum.',
     milestone: '12 Harmonic Singularities · Fifth-Axis Apotheosis',
+  },
+  {
+    id: 'act_7',
+    actNumber: 'Act VII',
+    title: 'The Folded Canvas',
+    levelCount: 8,
+    unitLabel: 'Folds',
+    summary:
+      'Discovering the Origami Margin beyond revision, Dot folds the parchment itself—collapsing impossible chasms along glowing crease lines to bridge distant shores.',
+    milestone: '8 Paper-Fold Sanctums · Master of the Creased Continuum',
   },
 ];
 
